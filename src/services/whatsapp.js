@@ -85,6 +85,10 @@ async function avisarNuevaReserva(reservaId) {
     if (!r) return;
     const numeros = listaNumeros(r.whatsapp_avisos);
     if (!numeros.length) return;
+    // Tope diario de mensajes: si alguien abusa de la página, no se dispara tu factura de WhatsApp.
+    const { rows: [hoy] } = await db.query(`SELECT count(*)::int AS n FROM whatsapp_envios WHERE creado_en > now() - interval '24 hours'`);
+    const tope = Number(process.env.WHATSAPP_MAX_DIA || 300);
+    if (hoy.n >= tope) { console.warn(`[WhatsApp] Tope diario de ${tope} mensajes alcanzado; no se envía aviso de la reserva ${r.codigo}`); return; }
     // El enlace se arma SOLO con la URL configurada (nunca con datos de la petición, para evitar enlaces falsos).
     const base = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
     const params = [

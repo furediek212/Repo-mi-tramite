@@ -32,7 +32,9 @@ async function autorizar(req, _res, next) {
 
 const csvCelda = (v) => {
   if (v === null || v === undefined) return '';
-  const s = v instanceof Date ? v.toISOString() : String(v);
+  let s = v instanceof Date ? v.toISOString() : String(v);
+  // Un texto que empieza por = + - @ se ejecutaría como fórmula al abrir el CSV en Excel (inyección de fórmulas).
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

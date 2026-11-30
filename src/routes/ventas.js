@@ -17,7 +17,7 @@ r.post('/', wrap(async (req, res) => {
   const items = new Map();
   for (const it of b.items) {
     const pid = entero(it.producto_id, 'producto_id');
-    items.set(pid, (items.get(pid) || 0) + entero(it.cantidad, 'cantidad', { min: 1 }));
+    items.set(pid, (items.get(pid) || 0) + entero(it.cantidad, 'cantidad', { min: 1, max: 10000 }));
   }
   const reservaId = b.reserva_id ? entero(b.reserva_id, 'reserva_id') : null;
 

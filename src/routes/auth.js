@@ -7,9 +7,15 @@ const { firmar, requiereLogin } = require('../auth');
 
 const r = express.Router();
 const HASH_FALSO = bcrypt.hashSync('contraseña-inexistente', 10);
+// Además del límite por IP, máximo 10 intentos FALLIDOS por cuenta cada 15 minutos.
+const limiteCuenta = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => 'cuenta:' + String(req.body?.email || '').trim().toLowerCase().slice(0, 160),
+  message: { error: 'Demasiados intentos fallidos para esta cuenta. Espera 15 minutos.' },
+});
 const limiteLogin = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, message: { error: 'Demasiados intentos, espera unos minutos' } });
 
-r.post('/login', limiteLogin, wrap(async (req, res) => {
+r.post('/login', limiteLogin, limiteCuenta, wrap(async (req, res) => {
   const email = texto(req.body?.email, 'email').toLowerCase();
   const { rows } = await db.query(
     `SELECT u.*, s.nombre AS sede FROM usuarios u LEFT JOIN sedes s ON s.id = u.sede_id WHERE u.email = $1`, [email]

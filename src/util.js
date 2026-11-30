@@ -48,14 +48,14 @@ function codigoReserva() {
   return Array.from(crypto.randomBytes(6), (b) => abc[b % abc.length]).join('');
 }
 
-function entero(v, campo, { min = -Infinity } = {}) {
+function entero(v, campo, { min = -Infinity, max = 2147483647 } = {}) {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < min) throw new HttpError(400, `${campo} inválido`);
+  if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${campo} inválido`);
   return n;
 }
-function numero(v, campo, { min = 0 } = {}) {
+function numero(v, campo, { min = 0, max = 1e9 } = {}) {
   const n = Number(v);
-  if (!Number.isFinite(n) || n < min) throw new HttpError(400, `${campo} inválido`);
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${campo} inválido`);
   return n;
 }
 function texto(v, campo, { requerido = true, max = 200 } = {}) {

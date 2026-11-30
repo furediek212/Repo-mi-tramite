@@ -331,3 +331,40 @@ test('whatsapp: formato de números y configuración', () => {
     assert.equal(wa.modo(), 'desactivado');
   } finally { process.env = env; }
 });
+
+// ------------------- Hallazgos de la prueba de intrusión (no deben volver) -------------------
+test('pentest: sin secretos ni claves por defecto', async () => {
+  const crypto = require('crypto');
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const h = b64({ alg: 'HS256', typ: 'JWT' }); const p = b64({ id: 1, v: 0, exp: Math.floor(Date.now() / 1000) + 600 });
+  const forjado = `${h}.${p}.${crypto.createHmac('sha256', 'dev-secret-cambiar').update(`${h}.${p}`).digest('base64url')}`;
+  assert.equal((await api('GET', '/api/usuarios', { token: forjado })).status, 401, 'un token firmado con el antiguo secreto fijo no debe servir');
+  const env = { ...process.env };
+  try {
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(require('../db/init').init({ demo: true, silent: true }), /datos demo/);
+  } finally { process.env = env; }
+});
+
+test('pentest: CSV sin fórmulas ejecutables', async () => {
+  await api('POST', '/api/public/reservas', { body: { cancha_id: canchaSur.id, fecha: manana, hora: '21:00', duracion: 1, nombre: '=HYPERLINK("http://evil.example","x")', telefono: '3008887777', acepta_datos: true } });
+  const csv = await api('GET', '/api/bi/reservas?format=csv', { headers: { 'x-api-key': 'clave-bi-test' } });
+  assert.doesNotMatch(csv.data, /(^|,)"?=HYPERLINK/m);
+  assert.match(csv.data, /'=HYPERLINK/);
+});
+
+test('pentest: límites de abuso en reservas, ventas y login', async () => {
+  const lejos = new Date(Date.now() + 400 * 86400e3).toISOString().slice(0, 10);
+  assert.equal((await api('POST', '/api/public/reservas', { body: { cancha_id: canchaSur.id, fecha: lejos, hora: '10:00', duracion: 1, nombre: 'Lejos', telefono: '3008880000', acepta_datos: true } })).status, 400);
+  const estados = [];
+  for (const h of ['08:00', '09:00', '10:00', '11:00']) {
+    estados.push((await api('POST', '/api/public/reservas', { body: { cancha_id: canchaSur.id, fecha: manana, hora: h, duracion: 1, nombre: 'Acaparador', telefono: '3008881111', acepta_datos: true } })).status);
+  }
+  assert.deepEqual(estados, [201, 201, 201, 429], 'máximo 3 pendientes por celular');
+  assert.equal((await api('POST', '/api/ventas', { token: opNorte, body: { metodo_pago: 'efectivo', items: [{ producto_id: 1, cantidad: 99999999999 }] } })).status, 400);
+  assert.equal((await api('POST', '/api/productos', { token: admin, body: { sku: 'CARO', nombre: 'x', precio_venta: 1e15 } })).status, 400);
+  // límite por cuenta: 10 fallos aunque cambie la IP
+  let ultimo;
+  for (let i = 0; i < 11; i++) ultimo = await api('POST', '/api/auth/login', { body: { email: 'operador.sur@canchas.local', password: 'mala' + i } });
+  assert.equal(ultimo.status, 429);
+});

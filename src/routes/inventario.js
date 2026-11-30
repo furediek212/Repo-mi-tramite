@@ -49,11 +49,11 @@ r.post('/movimientos', wrap(async (req, res) => {
   let motivo = texto(b.motivo, 'motivo', { requerido: tipo !== 'entrada', max: 300 });
   const out = await db.tx(async (c) => {
     let cantidad;
-    if (tipo === 'entrada') cantidad = entero(b.cantidad, 'cantidad', { min: 1 });
-    else if (tipo === 'salida') cantidad = -entero(b.cantidad, 'cantidad', { min: 1 });
+    if (tipo === 'entrada') cantidad = entero(b.cantidad, 'cantidad', { min: 1, max: 1000000 });
+    else if (tipo === 'salida') cantidad = -entero(b.cantidad, 'cantidad', { min: 1, max: 1000000 });
     else if (tipo === 'ajuste') {
       // En ajuste se envía el conteo físico real; se calcula la diferencia.
-      const real = entero(b.stock_real, 'stock_real', { min: 0 });
+      const real = entero(b.stock_real, 'stock_real', { min: 0, max: 1000000 });
       const { rows } = await c.query('SELECT stock FROM inventario WHERE sede_id=$1 AND producto_id=$2 FOR UPDATE', [sede_id, producto_id]);
       cantidad = real - (rows[0]?.stock ?? 0);
       if (cantidad === 0) return { stock: real, sin_cambios: true };

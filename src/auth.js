@@ -8,7 +8,11 @@ const SECRET = (() => {
   if (process.env.NODE_ENV === 'production' && (!s || s.length < 32)) {
     throw new Error('JWT_SECRET es obligatorio en producción y debe tener al menos 32 caracteres');
   }
-  return s || 'dev-secret-cambiar';
+  if (s) return s;
+  // Sin JWT_SECRET (desarrollo): secreto aleatorio por proceso. Nunca un valor fijo conocido,
+  // porque con él cualquiera podría fabricar una sesión de administrador.
+  console.warn('⚠ JWT_SECRET no definido: se usa uno aleatorio (las sesiones se cierran al reiniciar).');
+  return require('crypto').randomBytes(48).toString('hex');
 })();
 
 function firmar(u) {

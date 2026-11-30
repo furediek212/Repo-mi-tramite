@@ -28,6 +28,22 @@ r.get('/disponibilidad', wrap(async (req, res) => {
 r.post('/reservas', limiteReservas, wrap(async (req, res) => {
   const b = req.body || {};
   if (b.acepta_datos !== true) throw new HttpError(400, 'Debes aceptar la política de tratamiento de datos para reservar');
+  // Anti-abuso: no se puede reservar demasiado lejos ni acaparar horarios con un mismo celular.
+  const maxDias = Number(process.env.MAX_DIAS_RESERVA || 60);
+  const hoy = ahoraLocal().fecha;
+  const limiteFecha = new Date(hoy + 'T00:00:00Z'); limiteFecha.setUTCDate(limiteFecha.getUTCDate() + maxDias);
+  if (typeof b.fecha === 'string' && b.fecha > limiteFecha.toISOString().slice(0, 10)) {
+    throw new HttpError(400, `Solo se puede reservar con máximo ${maxDias} días de anticipación`);
+  }
+  const tel = String(b.telefono || '').replace(/[^\d+]/g, '');
+  const { rows: [p] } = await db.query(
+    `SELECT count(*)::int AS n FROM reservas r JOIN clientes cl ON cl.id = r.cliente_id
+     WHERE cl.telefono = $1 AND r.origen = 'web' AND r.estado = 'pendiente' AND r.fin > $2::timestamp`, [tel, ahoraLocal().ts]
+  );
+  const maxPend = Number(process.env.MAX_PENDIENTES_TELEFONO || 3);
+  if (p.n >= maxPend) {
+    throw new HttpError(429, `Ya tienes ${p.n} reservas pendientes de confirmar. Espera a que la sede te contacte o llámanos.`);
+  }
   const reserva = await crearReserva({
     cancha_id: entero(b.cancha_id, 'cancha_id'), fecha: b.fecha, hora: b.hora, duracion: b.duracion,
     cliente: { nombre: b.nombre, telefono: b.telefono, email: b.email, acepta_datos: true },

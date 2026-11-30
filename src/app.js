@@ -5,7 +5,10 @@ const { HttpError } = require('./util');
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// Solo se confía en X-Forwarded-For cuando hay un proxy delante (Render, Nginx...). Sin proxy, un atacante
+// podría inventar su IP en esa cabecera y saltarse los límites de intentos.
+const trustProxy = process.env.TRUST_PROXY ?? (process.env.RENDER ? '1' : 'false');
+app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true');
 app.use(express.json({ limit: '200kb' }));
 // Encabezados de seguridad para el navegador.
 const CSP = [

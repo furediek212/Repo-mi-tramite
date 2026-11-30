@@ -14,7 +14,9 @@ async function init({ demo = false, silent = false } = {}) {
   log(`✔ Esquema aplicado (zona horaria ${tz})`);
 
   const email = (process.env.ADMIN_EMAIL || 'admin@canchas.local').toLowerCase();
-  const pass = process.env.ADMIN_PASSWORD || 'admin1234';
+  // Sin ADMIN_PASSWORD se genera una aleatoria y se muestra UNA vez (nunca una clave fija conocida).
+  const generada = !process.env.ADMIN_PASSWORD;
+  const pass = process.env.ADMIN_PASSWORD || require('crypto').randomBytes(9).toString('base64url');
   const { rowCount } = await pool.query('SELECT 1 FROM usuarios WHERE rol = $1 LIMIT 1', ['admin']);
   if (!rowCount) {
     const debiles = ['admin1234', 'cambia-esta-clave', '12345678', 'password'];
@@ -26,6 +28,7 @@ async function init({ demo = false, silent = false } = {}) {
       ['Administrador', email, await bcrypt.hash(pass, 10)]
     );
     log(`✔ Admin creado: ${email}  (cambia la contraseña al ingresar)`);
+    if (generada) console.log(`  Contraseña generada para ${email}: ${pass}   ← guárdala, no se volverá a mostrar`);
   }
 
   // Usuario de solo lectura para Power BI (conexión directa a PostgreSQL).
@@ -43,6 +46,9 @@ async function init({ demo = false, silent = false } = {}) {
     log('✔ Rol de solo lectura "powerbi_reader" listo (esquema bi)');
   }
 
+  if (demo && process.env.NODE_ENV === 'production') {
+    throw new Error('Los datos demo (con claves conocidas) no se pueden cargar en producción');
+  }
   if (demo) {
     await seedDemo();
     log('✔ Datos demo cargados');
