@@ -115,7 +115,7 @@ function datosUsuario(b) {
 r.post('/usuarios', requiereAdmin, wrap(async (req, res) => {
   const d = datosUsuario(req.body || {});
   const pass = String(req.body?.password || '');
-  if (pass.length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres');
+  if (pass.length < 8 || pass.length > 72) throw new HttpError(400, 'La contraseña debe tener entre 8 y 72 caracteres');
   try {
     const { rows } = await db.query(
       `INSERT INTO usuarios (nombre, email, password_hash, rol, sede_id, activo) VALUES ($1,$2,$3,$4,$5,$6)
@@ -131,11 +131,15 @@ r.put('/usuarios/:id', requiereAdmin, wrap(async (req, res) => {
   const d = datosUsuario(req.body || {});
   if (id === req.user.id && (d.rol !== 'admin' || !d.activo)) throw new HttpError(400, 'No puedes quitarte el rol de admin ni desactivarte');
   const pass = req.body?.password ? String(req.body.password) : null;
-  if (pass !== null && pass.length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres');
+  if (pass !== null && (pass.length < 8 || pass.length > 72)) throw new HttpError(400, 'La contraseña debe tener entre 8 y 72 caracteres');
   try {
     const { rows } = await db.query(
       `UPDATE usuarios SET nombre=$1, email=$2, rol=$3, sede_id=$4, activo=$5,
-         password_hash = COALESCE($6, password_hash) WHERE id=$7
+         password_hash = COALESCE($6, password_hash),
+         -- desactivar, cambiar rol/sede o resetear la clave cierra sus sesiones al instante
+         sesion_version = sesion_version + CASE WHEN rol IS DISTINCT FROM $3 OR sede_id IS DISTINCT FROM $4
+           OR activo IS DISTINCT FROM $5 OR $6::text IS NOT NULL THEN 1 ELSE 0 END
+       WHERE id=$7
        RETURNING id, nombre, email, rol, sede_id, activo`,
       [d.nombre, d.email, d.rol, d.sede_id, d.activo, pass ? await bcrypt.hash(pass, 10) : null, id]
     );

@@ -1,10 +1,9 @@
 // Exportación para Power BI / Excel / cualquier herramienta BI.
 // Autenticación: token de admin (Bearer) o API key (header X-API-Key o ?api_key=) definida en BI_API_KEY.
 const express = require('express');
-const jwt = require('jsonwebtoken');
 const db = require('../db');
 const { wrap, HttpError, validarFecha } = require('../util');
-const { SECRET, compararSeguro } = require('../auth');
+const { usuarioDeToken, compararSeguro } = require('../auth');
 
 const r = express.Router();
 
@@ -15,19 +14,20 @@ const DATASETS = {
   inventario: ['bi.inventario_actual', null],
   movimientos: ['bi.movimientos_inventario', 'fecha'],
   canchas: ['bi.canchas', null],
+  historial: ['bi.reservas_historial', 'fecha'],
 };
 
-function autorizar(req, _res, next) {
-  const key = req.get('x-api-key') || req.query.api_key;
-  if (key && process.env.BI_API_KEY && compararSeguro(key, process.env.BI_API_KEY)) return next();
-  const h = req.headers.authorization || '';
-  if (h.startsWith('Bearer ')) {
-    try {
-      const u = jwt.verify(h.slice(7), SECRET);
-      if (u.rol === 'admin') return next();
-    } catch { /* cae al error */ }
-  }
-  next(new HttpError(401, 'Se requiere API key de BI o sesión de administrador'));
+async function autorizar(req, _res, next) {
+  try {
+    const key = req.get('x-api-key') || req.query.api_key;
+    if (key && process.env.BI_API_KEY && compararSeguro(key, process.env.BI_API_KEY)) return next();
+    const h = req.headers.authorization || '';
+    if (h.startsWith('Bearer ')) {
+      const u = await usuarioDeToken(h.slice(7));
+      if (u?.rol === 'admin') return next();
+    }
+    next(new HttpError(401, 'Se requiere API key de BI o sesión de administrador'));
+  } catch (e) { next(e); }
 }
 
 const csvCelda = (v) => {

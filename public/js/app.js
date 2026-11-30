@@ -71,7 +71,10 @@ $('#btnSalir').onclick = () => { sesion = { token: null, usuario: null }; guarda
 $('#btnPass').onclick = () => formModal('Cambiar contraseña', [
   { k: 'actual', label: 'Contraseña actual', type: 'password', req: true },
   { k: 'nueva', label: 'Nueva contraseña (mín. 8)', type: 'password', req: true },
-], {}, (v) => api('/api/auth/password', { method: 'POST', body: v }).then(() => alert('Contraseña actualizada')));
+], {}, (v) => api('/api/auth/password', { method: 'POST', body: v }).then((r) => {
+  sesion.token = r.token; guardarSesion(); // las demás sesiones de este usuario quedan cerradas
+  alert('Contraseña actualizada. Se cerró la sesión en tus otros dispositivos.');
+}));
 $('#selSede').onchange = (e) => { ui.sedeId = e.target.value ? Number(e.target.value) : null; render(); };
 $('#tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.mas) menuMas(); else ir(b.dataset.v); };
 function menuMas() {
@@ -82,7 +85,8 @@ function menuMas() {
       ${op.map(([v, t]) => `<button class="sec" data-ir="${v}" style="justify-content:flex-start">${t}</button>`).join('')}
       <button class="sec" id="mPass" style="justify-content:flex-start">🔑 Cambiar contraseña</button>
       <button class="sec" id="mSalir" style="justify-content:flex-start;color:var(--rojo)">↩ Salir</button>
-    </div><div class="acciones"><button class="sec" onclick="cerrarModal()">Cerrar</button></div>`);
+    </div><div class="acciones"><button class="sec" id="mCerrar">Cerrar</button></div>`);
+  $('#mCerrar').onclick = cerrarModal;
   $('#modalCuerpo').querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => { cerrarModal(); ir(b.dataset.ir); }; });
   $('#mPass').onclick = () => $('#btnPass').click();
   $('#mSalir').onclick = () => { cerrarModal(); $('#btnSalir').click(); };
@@ -225,7 +229,9 @@ function detalleReserva(r) {
       <tr><th>Precio</th><td>${dinero(r.precio)}</td></tr>
       <tr><th>Origen</th><td>${esc(r.origen)}</td></tr>
       ${r.notas ? `<tr><th>Notas</th><td>${esc(r.notas)}</td></tr>` : ''}
-    </table><div id="rMsg"></div>
+    </table>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">Historial de cambios</summary><div id="rHist" class="suave">Cargando…</div></details>
+    <div id="rMsg"></div>
     <div class="acciones">
       <button class="sec" id="rCerrar">Cerrar</button>
       <button class="sec" id="rPago">${r.pagado ? 'Marcar sin pagar' : '💵 Marcar pagada'}</button>
@@ -235,6 +241,10 @@ function detalleReserva(r) {
     try { await api(`/api/reservas/${r.id}`, { method: 'PATCH', body }); cerrarModal(); render(); } catch (err) { aviso($('#rMsg'), err.message); }
   };
   $('#rCerrar').onclick = cerrarModal;
+  api(`/api/reservas/${r.id}/historial`).then((h) => {
+    const el = $('#rHist'); if (!el) return;
+    el.innerHTML = h.length ? `<ul style="padding-left:18px;margin:6px 0">${h.map((x) => `<li><b>${esc(fechaHora(x.creado_en))}</b> · ${esc(x.usuario)}: ${esc(x.detalle || x.accion)}</li>`).join('')}</ul>` : 'Sin cambios registrados.';
+  }).catch(() => {});
   $('#rPago').onclick = () => cambiar({ pagado: !r.pagado });
   $('#modalCuerpo').querySelectorAll('[data-e]').forEach((b) => {
     b.onclick = () => { if (b.dataset.e !== 'cancelada' || confirm('¿Cancelar esta reserva?')) cambiar({ estado: b.dataset.e }); };
@@ -433,7 +443,7 @@ async function recargarSedes() {
 VISTAS.bi = async (cont) => {
   const desde = sumarDias(ui.fecha, -30);
   const ds = [['reservas', 'Reservas (sede, cancha, tipo, hora, estado, precio, cliente)'], ['ventas', 'Ventas detalle por producto (cantidad, precio, costo, margen)'],
-    ['inventario', 'Inventario actual por sede (stock, mínimo, valor)'], ['movimientos', 'Movimientos de inventario (kardex)'], ['canchas', 'Catálogo de canchas']];
+    ['inventario', 'Inventario actual por sede (stock, mínimo, valor)'], ['movimientos', 'Movimientos de inventario (kardex)'], ['canchas', 'Catálogo de canchas'], ['historial', 'Historial de cambios de reservas (quién, qué, cuándo)']];
   const origen = location.origin;
   cont.innerHTML = `<div class="tarjeta"><h3>Descargar datos (CSV para Excel / Power BI)</h3>
     <div class="fila"><div><label for="biDesde">Desde</label><input type="date" id="biDesde" value="${desde}"></div>

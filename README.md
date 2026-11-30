@@ -165,7 +165,7 @@ Ideas de tableros: ocupación por cancha/hora/día, ingresos por sede, F5 vs F8,
 https://TU-SERVIDOR/api/bi/reservas?format=csv&api_key=TU_BI_API_KEY
 ```
 
-Datasets: `reservas`, `ventas`, `inventario`, `movimientos`, `canchas`.
+Datasets: `reservas`, `ventas`, `inventario`, `movimientos`, `canchas`, `historial`.
 Filtros opcionales: `desde=YYYY-MM-DD`, `hasta=YYYY-MM-DD`, `sede_id=N`. Sin `format=csv` devuelve JSON.
 También puedes enviar la clave en el encabezado `X-API-Key`.
 
@@ -189,7 +189,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 - `db/schema.sql` esquema completo e idempotente (incluye las vistas BI). `db/init.js` lo aplica al arrancar.
 - `public/` interfaz web sin dependencias ni compilación.
 - Multi-sede: todas las tablas operativas llevan `sede_id`; el operador queda restringido a su sede en el servidor (no solo en la pantalla).
-- Seguridad: contraseñas con bcrypt, sesiones JWT (12 h), límite de intentos en login y reservas públicas, restricción `EXCLUDE` en PostgreSQL contra reservas solapadas, stock nunca negativo.
+- Seguridad: ver sección 8.
 
 ### API principal
 
@@ -205,7 +205,24 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 | GET | `/api/dashboard` | Admin, operador |
 | GET | `/api/bi/:dataset` | Admin o `BI_API_KEY` |
 
-## 8. Respaldos
+## 8. Seguridad
+
+| Tema | Qué hace la plataforma |
+|---|---|
+| Contraseñas | Cifradas con bcrypt (nadie puede leerlas). Mínimo 8 caracteres. El login no revela si un email existe. |
+| Sesiones | Duran 12 h y se verifican contra la base en cada acción: **desactivar un empleado, cambiarle rol o sede, o resetear su clave lo saca al instante**. Cambiar tu contraseña cierra tus otras sesiones. |
+| Permisos | El operador solo accede a su sede; se valida en el servidor, no solo en la pantalla. |
+| Ataques web | Consultas SQL parametrizadas; todo texto de usuarios se muestra escapado; política CSP que solo permite nuestros propios scripts; la app no se puede incrustar en otra página; HTTPS forzado (HSTS) en producción; la API no se guarda en caché. |
+| Abuso | Límite de intentos en login (30 / 15 min) y en reservas públicas (20 / 15 min) por dispositivo. |
+| Datos íntegros | La base impide reservas dobles y stock negativo; ventas atómicas; las ventas se anulan, no se borran. |
+| Trazabilidad | Kardex de inventario con usuario y hora, e **historial de cada reserva** (quién la creó, confirmó, canceló o marcó pagada). |
+| Datos personales | El cliente debe aceptar la [política de tratamiento de datos](public/privacidad.html) (`/privacidad`) para reservar; se guarda la fecha de aceptación. Completa tus datos legales en `responsable_datos` de `public/home.json` y revisa el texto con tu abogado. |
+| Arranque seguro | En producción la app **no arranca** si `JWT_SECRET` tiene menos de 32 caracteres o si `ADMIN_PASSWORD` falta, es corta o es la de ejemplo. Docker exige `DB_PASSWORD` y la base solo escucha en el propio servidor. |
+| Power BI | Usuario `powerbi_reader` de solo lectura, limitado a las vistas `bi.*`. El conector Web exige `BI_API_KEY`. |
+
+Recomendaciones de operación: usa contraseñas distintas por empleado (no compartidas), desactiva de inmediato a quien deje de trabajar contigo, rota `BI_API_KEY` si sospechas que se filtró y mantén los respaldos diarios.
+
+## 9. Respaldos
 
 Con Docker:
 

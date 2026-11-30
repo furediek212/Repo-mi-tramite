@@ -1,26 +1,46 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const db = require('./db');
 const { HttpError } = require('./util');
 
-const SECRET = process.env.JWT_SECRET || (() => {
-  if (process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET es obligatorio en producción');
-  return 'dev-secret-cambiar';
+const SECRET = (() => {
+  const s = process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production' && (!s || s.length < 32)) {
+    throw new Error('JWT_SECRET es obligatorio en producción y debe tener al menos 32 caracteres');
+  }
+  return s || 'dev-secret-cambiar';
 })();
 
 function firmar(u) {
-  return jwt.sign({ id: u.id, rol: u.rol, sede_id: u.sede_id, nombre: u.nombre }, SECRET, { expiresIn: '12h' });
+  return jwt.sign({ id: u.id, v: u.sesion_version ?? 0 }, SECRET, { expiresIn: '12h', algorithm: 'HS256' });
 }
 
-function requiereLogin(req, _res, next) {
+/**
+ * Verifica la sesión contra la base de datos en CADA petición:
+ * - si el usuario fue desactivado, o se le cambió rol, sede o contraseña, la sesión deja de valer al instante;
+ * - rol y sede se toman siempre de la base de datos, nunca del token.
+ */
+async function usuarioDeToken(token) {
+  let payload;
+  try { payload = jwt.verify(token, SECRET, { algorithms: ['HS256'] }); } catch { return null; }
+  const { rows } = await db.query(
+    'SELECT id, nombre, rol, sede_id, activo, sesion_version FROM usuarios WHERE id = $1', [payload.id]
+  );
+  const u = rows[0];
+  if (!u || !u.activo || u.sesion_version !== payload.v) return null;
+  return { id: u.id, nombre: u.nombre, rol: u.rol, sede_id: u.sede_id };
+}
+
+async function requiereLogin(req, _res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return next(new HttpError(401, 'Debes iniciar sesión'));
   try {
-    req.user = jwt.verify(token, SECRET);
+    const u = await usuarioDeToken(token);
+    if (!u) return next(new HttpError(401, 'Sesión expirada o cerrada, ingresa de nuevo'));
+    req.user = u;
     next();
-  } catch {
-    next(new HttpError(401, 'Sesión expirada, ingresa de nuevo'));
-  }
+  } catch (e) { next(e); }
 }
 
 function requiereAdmin(req, _res, next) {
@@ -49,4 +69,4 @@ function compararSeguro(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-module.exports = { firmar, requiereLogin, requiereAdmin, sedeDe, compararSeguro, SECRET };
+module.exports = { firmar, requiereLogin, requiereAdmin, sedeDe, compararSeguro, usuarioDeToken };

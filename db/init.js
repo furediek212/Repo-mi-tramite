@@ -17,6 +17,10 @@ async function init({ demo = false, silent = false } = {}) {
   const pass = process.env.ADMIN_PASSWORD || 'admin1234';
   const { rowCount } = await pool.query('SELECT 1 FROM usuarios WHERE rol = $1 LIMIT 1', ['admin']);
   if (!rowCount) {
+    const debiles = ['admin1234', 'cambia-esta-clave', '12345678', 'password'];
+    if (process.env.NODE_ENV === 'production' && (!process.env.ADMIN_PASSWORD || pass.length < 10 || debiles.includes(pass))) {
+      throw new Error('En producción define ADMIN_PASSWORD con al menos 10 caracteres (y que no sea la de ejemplo)');
+    }
     await pool.query(
       `INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1,$2,$3,'admin')`,
       ['Administrador', email, await bcrypt.hash(pass, 10)]

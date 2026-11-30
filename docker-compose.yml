@@ -7,11 +7,13 @@ services:
     environment:
       POSTGRES_DB: canchas
       POSTGRES_USER: canchas
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-cambia-esta-clave}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # Por seguridad la base de datos solo es accesible desde el propio servidor.
+    # Para conectar Power BI directo, cambia a "5432:5432" Y limita en el firewall a la IP de tu oficina.
     ports:
-      - "5432:5432"   # expuesto para conectar Power BI; ciérralo en el firewall si no lo usas
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U canchas"]
       interval: 5s
@@ -25,7 +27,7 @@ services:
         condition: service_healthy
     env_file: .env
     environment:
-      DATABASE_URL: postgres://canchas:${DB_PASSWORD:-cambia-esta-clave}@db:5432/canchas
+      DATABASE_URL: postgres://canchas:${DB_PASSWORD}@db:5432/canchas
     ports:
       - "3000:3000"
 

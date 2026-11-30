@@ -3,7 +3,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const db = require('../db');
 const { wrap, HttpError, entero, ahoraLocal } = require('../util');
-const { disponibilidad, crearReserva, DURACIONES } = require('../services/reservas');
+const { disponibilidad, crearReserva, registrarHistorial, DURACIONES } = require('../services/reservas');
 
 const r = express.Router();
 const limiteReservas = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
@@ -26,9 +26,10 @@ r.get('/disponibilidad', wrap(async (req, res) => {
 
 r.post('/reservas', limiteReservas, wrap(async (req, res) => {
   const b = req.body || {};
+  if (b.acepta_datos !== true) throw new HttpError(400, 'Debes aceptar la política de tratamiento de datos para reservar');
   const reserva = await crearReserva({
     cancha_id: entero(b.cancha_id, 'cancha_id'), fecha: b.fecha, hora: b.hora, duracion: b.duracion,
-    cliente: { nombre: b.nombre, telefono: b.telefono, email: b.email },
+    cliente: { nombre: b.nombre, telefono: b.telefono, email: b.email, acepta_datos: true },
     origen: 'web', estado: process.env.AUTO_CONFIRMAR_WEB === 'true' ? 'confirmada' : 'pendiente', notas: b.notas,
   });
   res.status(201).json({
@@ -62,7 +63,10 @@ r.post('/reservas/:codigo/cancelar', limiteReservas, wrap(async (req, res) => {
   const limite = new Date(rv.inicio.replace(' ', 'T') + 'Z').getTime() - horas * 3600e3;
   const ahora = new Date(ahoraLocal().ts.replace(' ', 'T') + 'Z').getTime();
   if (ahora > limite) throw new HttpError(400, `Solo se puede cancelar con ${horas} horas de anticipación. Llama a la sede.`);
-  await db.query(`UPDATE reservas SET estado = 'cancelada', actualizado_en = now() WHERE id = $1`, [rv.id]);
+  await db.tx(async (c) => {
+    await c.query(`UPDATE reservas SET estado = 'cancelada', actualizado_en = now() WHERE id = $1`, [rv.id]);
+    await registrarHistorial(c, rv.id, null, 'estado', `${rv.estado} → cancelada (por el cliente desde la web)`);
+  });
   res.json({ ok: true, codigo: rv.codigo, estado: 'cancelada' });
 }));
 

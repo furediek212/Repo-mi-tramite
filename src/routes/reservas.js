@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { wrap, HttpError, entero, validarFecha, texto, ahoraLocal } = require('../util');
 const { sedeDe } = require('../auth');
-const { crearReserva, disponibilidad } = require('../services/reservas');
+const { crearReserva, disponibilidad, registrarHistorial } = require('../services/reservas');
 
 const r = express.Router();
 const ESTADOS = ['pendiente', 'confirmada', 'completada', 'cancelada', 'no_asistio'];
@@ -51,7 +51,10 @@ r.post('/', wrap(async (req, res) => {
     origen, estado: 'confirmada', creado_por: req.user.id, notas: b.notas,
     permitirPasado: req.user.rol === 'admin' && b.permitir_pasado === true,
   });
-  if (b.pagado === true) await db.query('UPDATE reservas SET pagado = true WHERE id = $1', [reserva.id]);
+  if (b.pagado === true) {
+    await db.query('UPDATE reservas SET pagado = true WHERE id = $1', [reserva.id]);
+    await registrarHistorial(db, reserva.id, req.user.id, 'pago', 'Pagada al reservar');
+  }
   res.status(201).json({ ...reserva, pagado: b.pagado === true });
 }));
 
@@ -65,19 +68,42 @@ r.patch('/:id', wrap(async (req, res) => {
   sedeDe(req, act[0].sede_id);
   const b = req.body || {};
   if (b.estado !== undefined && !ESTADOS.includes(b.estado)) throw new HttpError(400, 'estado inválido');
+  const estado = b.estado ?? null;
+  const pagado = typeof b.pagado === 'boolean' ? b.pagado : null;
+  const cambiaNotas = b.notas !== undefined;
+  const notas = cambiaNotas ? texto(b.notas, 'notas', { requerido: false, max: 500 }) : null;
   try {
-    const { rows } = await db.query(
-      `UPDATE reservas SET estado = COALESCE($1, estado), pagado = COALESCE($2, pagado),
-         notas = CASE WHEN $3::boolean THEN $4 ELSE notas END, actualizado_en = now()
-       WHERE id = $5 RETURNING *`,
-      [b.estado ?? null, typeof b.pagado === 'boolean' ? b.pagado : null, b.notas !== undefined,
-        b.notas !== undefined ? texto(b.notas, 'notas', { requerido: false, max: 500 }) : null, id]
-    );
-    res.json(rows[0]);
+    const actual = act[0];
+    const fila = await db.tx(async (c) => {
+      const { rows } = await c.query(
+        `UPDATE reservas SET estado = COALESCE($1, estado), pagado = COALESCE($2, pagado),
+           notas = CASE WHEN $3::boolean THEN $4 ELSE notas END, actualizado_en = now()
+         WHERE id = $5 RETURNING *`,
+        [estado, pagado, cambiaNotas, notas, id]
+      );
+      // Historial: quién cambió qué
+      if (estado && estado !== actual.estado) await registrarHistorial(c, id, req.user.id, 'estado', `${actual.estado} → ${estado}`);
+      if (pagado !== null && pagado !== actual.pagado) await registrarHistorial(c, id, req.user.id, 'pago', pagado ? 'Marcada como pagada' : 'Marcada como NO pagada');
+      if (cambiaNotas && notas !== actual.notas) await registrarHistorial(c, id, req.user.id, 'notas', notas || '(notas borradas)');
+      return rows[0];
+    });
+    res.json(fila);
   } catch (e) {
     if (e.code === '23P01') throw new HttpError(409, 'Ese horario ya está ocupado por otra reserva');
     throw e;
   }
+}));
+
+r.get('/:id/historial', wrap(async (req, res) => {
+  const id = entero(req.params.id, 'id');
+  const { rows: act } = await db.query('SELECT c.sede_id FROM reservas r JOIN canchas c ON c.id = r.cancha_id WHERE r.id = $1', [id]);
+  if (!act[0]) throw new HttpError(404, 'Reserva no encontrada');
+  sedeDe(req, act[0].sede_id);
+  const { rows } = await db.query(
+    `SELECT h.accion, h.detalle, h.creado_en, COALESCE(u.nombre, 'Cliente (web)') AS usuario
+     FROM reservas_historial h LEFT JOIN usuarios u ON u.id = h.usuario_id WHERE h.reserva_id = $1 ORDER BY h.id`, [id]
+  );
+  res.json(rows);
 }));
 
 module.exports = r;

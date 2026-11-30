@@ -56,7 +56,7 @@ test('reserva pública, disponibilidad y bloqueo de solapes', async () => {
   const pub = (await api('GET', '/api/public/sedes')).data;
   assert.equal(pub.sedes.length, 2);
   const r1 = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:00', duracion: 1, nombre: 'Juan Pérez', telefono: '300 123 4567' },
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:00', duracion: 1, nombre: 'Juan Pérez', telefono: '300 123 4567', acepta_datos: true },
   });
   assert.equal(r1.status, 201, JSON.stringify(r1.data));
   assert.equal(r1.data.estado, 'pendiente');
@@ -64,19 +64,19 @@ test('reserva pública, disponibilidad y bloqueo de solapes', async () => {
   reservaCodigo = r1.data.codigo;
 
   const choque = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:30', duracion: 1, nombre: 'Otro', telefono: '3110000000' },
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:30', duracion: 1, nombre: 'Otro', telefono: '3110000000', acepta_datos: true },
   });
   assert.equal(choque.status, 409);
   const contigua = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '20:00', duracion: 1.5, nombre: 'Otro', telefono: '3110000000' },
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '20:00', duracion: 1.5, nombre: 'Otro', telefono: '3110000000', acepta_datos: true },
   });
   assert.equal(contigua.status, 201);
   const fuera = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '22:30', duracion: 1, nombre: 'Otro', telefono: '3110000000' },
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '22:30', duracion: 1, nombre: 'Otro', telefono: '3110000000', acepta_datos: true },
   });
   assert.equal(fuera.status, 400);
   const pasado = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: '2020-01-01', hora: '10:00', duracion: 1, nombre: 'X', telefono: '3110000000' },
+    body: { cancha_id: canchaNorte.id, fecha: '2020-01-01', hora: '10:00', duracion: 1, nombre: 'X', telefono: '3110000000', acepta_datos: true },
   });
   assert.equal(pasado.status, 400);
 
@@ -116,7 +116,7 @@ test('cancelación pública libera el horario', async () => {
   const c = await api('POST', `/api/public/reservas/${reservaCodigo}/cancelar`, { body: { telefono: '3001234567' } });
   assert.equal(c.status, 200);
   const otra = await api('POST', '/api/public/reservas', {
-    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:00', duracion: 1, nombre: 'Nuevo', telefono: '3003333333' },
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '19:00', duracion: 1, nombre: 'Nuevo', telefono: '3003333333', acepta_datos: true },
   });
   assert.equal(otra.status, 201);
 });
@@ -190,4 +190,67 @@ test('dashboard y exportación BI', async () => {
   const inv = await api('GET', '/api/bi/inventario', { token: admin });
   assert.equal(inv.status, 200);
   assert.equal((await api('GET', '/api/bi/nada', { token: admin })).status, 404);
+});
+
+test('seguridad: sin aceptar la política de datos no se puede reservar', async () => {
+  const r = await api('POST', '/api/public/reservas', {
+    body: { cancha_id: canchaNorte.id, fecha: manana, hora: '08:00', duracion: 1, nombre: 'Sin permiso', telefono: '3009998888' },
+  });
+  assert.equal(r.status, 400);
+  const { rows } = await pool.query("SELECT acepto_datos_en FROM clientes WHERE telefono = '3001234567'");
+  assert.ok(rows[0].acepto_datos_en, 'debe quedar la fecha de aceptación');
+});
+
+test('seguridad: desactivar, cambiar sede o contraseña cierra la sesión al instante', async () => {
+  const sedes2 = (await api('GET', '/api/sedes', { token: admin })).data;
+  const norte = sedes2.find((s) => s.nombre === 'Sede Norte'); const sur = sedes2.find((s) => s.nombre === 'Sede Sur');
+  const u = (await api('POST', '/api/usuarios', { token: admin, body: { nombre: 'Temporal', email: 'temp@test.com', password: 'clave12345', rol: 'operador', sede_id: norte.id } })).data;
+  let tok = await login('temp@test.com', 'clave12345');
+  assert.equal((await api('GET', '/api/reservas', { token: tok })).status, 200);
+  // editar solo el nombre NO cierra la sesión
+  await api('PUT', `/api/usuarios/${u.id}`, { token: admin, body: { nombre: 'Temporal 2', email: 'temp@test.com', rol: 'operador', sede_id: norte.id } });
+  assert.equal((await api('GET', '/api/reservas', { token: tok })).status, 200);
+  // cambiar de sede SÍ
+  await api('PUT', `/api/usuarios/${u.id}`, { token: admin, body: { nombre: 'Temporal 2', email: 'temp@test.com', rol: 'operador', sede_id: sur.id } });
+  assert.equal((await api('GET', '/api/reservas', { token: tok })).status, 401);
+  tok = await login('temp@test.com', 'clave12345');
+  assert.equal((await api('GET', `/api/reservas?sede_id=${sur.id}`, { token: tok })).status, 200);
+  // cambiar su contraseña: el token viejo muere, el nuevo funciona
+  const cp = await api('POST', '/api/auth/password', { token: tok, body: { actual: 'clave12345', nueva: 'nuevaClave99' } });
+  assert.equal(cp.status, 200);
+  assert.equal((await api('GET', '/api/reservas', { token: tok })).status, 401);
+  assert.equal((await api('GET', '/api/reservas', { token: cp.data.token })).status, 200);
+  // desactivar
+  await api('PUT', `/api/usuarios/${u.id}`, { token: admin, body: { nombre: 'Temporal 2', email: 'temp@test.com', rol: 'operador', sede_id: sur.id, activo: false } });
+  assert.equal((await api('GET', '/api/reservas', { token: cp.data.token })).status, 401);
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'temp@test.com', password: 'nuevaClave99' } })).status, 401);
+  // un token alterado no sirve
+  assert.equal((await api('GET', '/api/reservas', { token: admin.slice(0, -2) + 'xx' })).status, 401);
+});
+
+test('seguridad: historial de cambios de la reserva', async () => {
+  const lista = (await api('GET', `/api/reservas?fecha=${manana}`, { token: opNorte })).data;
+  const r = lista.find((x) => x.codigo === reservaCodigo);
+  const h = (await api('GET', `/api/reservas/${r.id}/historial`, { token: opNorte })).data;
+  const textos = h.map((x) => `${x.usuario}: ${x.detalle}`);
+  assert.ok(textos.some((t) => t.startsWith('Cliente (web): web')), textos.join(' | '));
+  assert.ok(textos.some((t) => t.includes('Operador Sede Norte: pendiente → confirmada')), textos.join(' | '));
+  assert.ok(textos.some((t) => t.includes('Marcada como pagada')));
+  assert.ok(textos.some((t) => t.includes('cancelada (por el cliente desde la web)')));
+  const sur = lista[0] && (await api('GET', '/api/canchas', { token: admin })).data.find((c) => c.sede === 'Sede Sur');
+  const rs = (await api('POST', '/api/reservas', { token: admin, body: { cancha_id: sur.id, fecha: manana, hora: '12:00', nombre: 'Z', telefono: '3004445555' } })).data;
+  assert.equal((await api('GET', `/api/reservas/${rs.id}/historial`, { token: opNorte })).status, 403);
+  const bi = await api('GET', '/api/bi/historial', { token: admin });
+  assert.equal(bi.status, 200);
+  assert.ok(bi.data.length >= 4);
+});
+
+test('seguridad: encabezados del navegador', async () => {
+  const res = await fetch(base + '/');
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  const apiRes = await fetch(base + '/api/public/sedes');
+  assert.equal(apiRes.headers.get('cache-control'), 'no-store');
+  const html = await (await fetch(base + '/reservar')).text();
+  assert.doesNotMatch(html, /<script>|onclick=/, 'no debe haber scripts en línea (los bloquearía la CSP)');
 });

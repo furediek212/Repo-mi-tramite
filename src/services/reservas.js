@@ -15,18 +15,27 @@ async function obtenerCancha(client, canchaId) {
   return rows[0];
 }
 
-async function upsertCliente(client, { nombre, telefono, email }) {
+async function upsertCliente(client, { nombre, telefono, email, acepta_datos }) {
   const tel = texto(telefono, 'teléfono', { max: 30 }).replace(/[^\d+]/g, '');
   if (tel.length < 7) throw new HttpError(400, 'teléfono inválido');
   const nom = texto(nombre, 'nombre', { max: 120 });
   const mail = texto(email, 'email', { requerido: false, max: 160 });
   const { rows } = await client.query(
-    `INSERT INTO clientes (nombre, telefono, email) VALUES ($1,$2,$3)
-     ON CONFLICT (telefono) DO UPDATE SET nombre = EXCLUDED.nombre, email = COALESCE(EXCLUDED.email, clientes.email)
+    `INSERT INTO clientes (nombre, telefono, email, acepto_datos_en) VALUES ($1,$2,$3, CASE WHEN $4 THEN now() END)
+     ON CONFLICT (telefono) DO UPDATE SET nombre = EXCLUDED.nombre, email = COALESCE(EXCLUDED.email, clientes.email),
+       acepto_datos_en = COALESCE(clientes.acepto_datos_en, EXCLUDED.acepto_datos_en)
      RETURNING id`,
-    [nom, tel, mail]
+    [nom, tel, mail, acepta_datos === true]
   );
   return rows[0].id;
+}
+
+/** Deja constancia de quién hizo qué sobre una reserva (usuarioId null = el cliente desde la web). */
+function registrarHistorial(client, reservaId, usuarioId, accion, detalle) {
+  return client.query(
+    'INSERT INTO reservas_historial (reserva_id, usuario_id, accion, detalle) VALUES ($1,$2,$3,$4)',
+    [reservaId, usuarioId, accion, detalle]
+  );
 }
 
 /** Disponibilidad de una cancha en un día: bloques de 30 min con ocupado true/false. */
@@ -89,6 +98,8 @@ async function crearReserva(opts) {
         [codigoReserva(), cancha.id, clienteId, inicio, fin, opts.estado || 'pendiente', precio,
           opts.origen || 'mostrador', texto(opts.notas, 'notas', { requerido: false, max: 500 }), opts.creado_por || null]
       );
+      await registrarHistorial(client, rows[0].id, opts.creado_por || null, 'creada',
+        `${opts.origen || 'mostrador'} · ${fecha} ${hora} · ${duracion} h · estado ${rows[0].estado}`);
       return { ...rows[0], cancha: cancha.nombre, tipo_cancha: cancha.tipo, sede: cancha.sede };
     } catch (e) {
       if (e.code === '23P01') throw new HttpError(409, 'Ese horario ya está reservado en esta cancha');
@@ -97,4 +108,4 @@ async function crearReserva(opts) {
   });
 }
 
-module.exports = { disponibilidad, crearReserva, upsertCliente, DURACIONES };
+module.exports = { disponibilidad, crearReserva, upsertCliente, registrarHistorial, DURACIONES };

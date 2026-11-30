@@ -7,9 +7,29 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '200kb' }));
-app.use((_req, res, next) => {
+// Encabezados de seguridad para el navegador.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",                 // solo nuestros archivos .js: bloquea código inyectado
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",            // nadie puede meter la app dentro de otra página
+].join('; ');
+app.use((req, res, next) => {
+  res.set('Content-Security-Policy', CSP);
   res.set('X-Content-Type-Options', 'nosniff');
-  res.set('Referrer-Policy', 'same-origin');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.set('Cross-Origin-Opener-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // Las respuestas de la API (datos de clientes, ventas...) nunca se guardan en caché.
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
   next();
 });
 

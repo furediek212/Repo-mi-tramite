@@ -198,3 +198,31 @@ CREATE OR REPLACE VIEW bi.canchas AS
 SELECT c.id AS cancha_id, c.nombre AS cancha, c.tipo AS tipo_cancha, c.precio_hora, c.activa,
        s.id AS sede_id, s.nombre AS sede, s.hora_apertura, s.hora_cierre
 FROM canchas c JOIN sedes s ON s.id = c.sede_id;
+
+-- =====================================================================
+-- Seguridad y auditoría (agregado en v1.1; seguro de ejecutar varias veces)
+-- =====================================================================
+-- sesion_version: al subirla se invalidan de inmediato todas las sesiones del usuario
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sesion_version INT NOT NULL DEFAULT 0;
+-- Fecha en que el cliente aceptó la política de tratamiento de datos (Habeas Data)
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS acepto_datos_en TIMESTAMPTZ;
+
+-- Historial de cambios de cada reserva: quién hizo qué y cuándo
+CREATE TABLE IF NOT EXISTS reservas_historial (
+  id          SERIAL PRIMARY KEY,
+  reserva_id  INT NOT NULL REFERENCES reservas(id) ON DELETE CASCADE,
+  usuario_id  INT REFERENCES usuarios(id),          -- NULL = el propio cliente desde la web
+  accion      TEXT NOT NULL,                         -- creada, estado, pago, notas
+  detalle     TEXT,
+  creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reservas_historial_reserva_idx ON reservas_historial (reserva_id);
+
+CREATE OR REPLACE VIEW bi.reservas_historial AS
+SELECT h.id AS evento_id, h.reserva_id, r.codigo, s.id AS sede_id, s.nombre AS sede, h.accion, h.detalle,
+       COALESCE(u.nombre, 'Cliente (web)') AS usuario, h.creado_en AS fecha_hora, h.creado_en::date AS fecha
+FROM reservas_historial h
+JOIN reservas r ON r.id = h.reserva_id
+JOIN canchas c ON c.id = r.cancha_id
+JOIN sedes s ON s.id = c.sede_id
+LEFT JOIN usuarios u ON u.id = h.usuario_id;
