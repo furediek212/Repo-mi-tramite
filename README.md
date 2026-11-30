@@ -264,7 +264,13 @@ Se usa la **API oficial de WhatsApp de Meta** (WhatsApp Cloud API). El mensaje s
 
 Recomendaciones de operación: usa contraseñas distintas por empleado (no compartidas), desactiva de inmediato a quien deje de trabajar contigo, rota `BI_API_KEY` si sospechas que se filtró y mantén los respaldos diarios.
 
-## 10. Respaldos
+Informe de la última prueba de intrusión: [docs/AUDITORIA-SEGURIDAD.md](docs/AUDITORIA-SEGURIDAD.md).
+
+## 10. Publicar en Google Play y App Store
+
+Guía completa en [docs/PUBLICAR-EN-TIENDAS.md](docs/PUBLICAR-EN-TIENDAS.md).
+
+## 11. Respaldos
 
 Con Docker:
 
