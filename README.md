@@ -189,7 +189,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 - `db/schema.sql` esquema completo e idempotente (incluye las vistas BI). `db/init.js` lo aplica al arrancar.
 - `public/` interfaz web sin dependencias ni compilación.
 - Multi-sede: todas las tablas operativas llevan `sede_id`; el operador queda restringido a su sede en el servidor (no solo en la pantalla).
-- Seguridad: ver sección 8.
+- Seguridad: ver sección 9.
 
 ### API principal
 
@@ -205,7 +205,45 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 | GET | `/api/dashboard` | Admin, operador |
 | GET | `/api/bi/:dataset` | Admin o `BI_API_KEY` |
 
-## 8. Seguridad
+## 8. Confirmación de reservas por WhatsApp
+
+Para evitar reservas falsas, cuando un cliente reserva desde la web:
+
+1. El horario queda **apartado 10 minutos** y le llega un **código de 6 dígitos a su WhatsApp**.
+2. El cliente escribe el código en la página → la reserva pasa a *Pendiente* (o *Confirmada* si `AUTO_CONFIRMAR_WEB=true`) y recibe un WhatsApp de "reserva recibida".
+3. Si no lo escribe a tiempo, se equivoca 5 veces o corrige su número, el horario **se libera solo** (estado *Expirada*).
+4. Cuando un empleado confirma una reserva web, el cliente recibe otro WhatsApp de "reserva confirmada".
+
+Protecciones: un número solo puede apartar un horario a la vez, máximo 5 códigos por número por hora, 3 envíos por reserva con 60 s entre reenvíos, y el código se guarda cifrado. Las reservas de mostrador/teléfono que crean los empleados no piden código.
+
+### Activarlo (una sola vez, ~1 hora + aprobación de Meta)
+
+Se usa la **API oficial de WhatsApp de Meta** (WhatsApp Cloud API). Necesitas un número de celular que **no** esté usando la app de WhatsApp normal ni WhatsApp Business (puede ser una SIM nueva).
+
+1. Crea una cuenta en [business.facebook.com](https://business.facebook.com) (Meta Business Suite) con los datos de tu negocio.
+2. En [developers.facebook.com](https://developers.facebook.com) → **Mis apps → Crear app → tipo "Empresa"** → agrega el producto **WhatsApp**.
+3. En **WhatsApp → Configuración de la API**, agrega y verifica tu número. Copia el **Identificador del número de teléfono** → `WHATSAPP_PHONE_ID`.
+4. En Meta Business Suite → **Configuración del negocio → Usuarios del sistema**, crea un usuario del sistema (rol administrador), asígnale la app y genera un **token permanente** con los permisos `whatsapp_business_messaging` y `whatsapp_business_management` → `WHATSAPP_TOKEN`.
+5. En **WhatsApp Manager → Plantillas de mensajes**, crea estas dos plantillas en idioma **Español (es)** y espera la aprobación (minutos a 1 día):
+
+   **`codigo_reserva`** — categoría **Autenticación**, con botón **Copiar código**. Meta genera el texto: *"{{1}} es tu código de verificación."*
+
+   **`aviso_reserva`** — categoría **Utilidad**, cuerpo:
+   ```
+   Hola {{1}}, tu reserva está {{2}}.
+   📍 {{3}} · {{4}}
+   📅 {{5}} a las {{6}}
+   Código de reserva: {{7}}
+   Si no puedes asistir, cancélala desde nuestra página con este código.
+   ```
+
+6. Pon `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_ID` en las variables de entorno (en Render: *Environment*) y reinicia. Al arrancar, el registro dice `WhatsApp: meta`.
+
+**Costo:** Meta cobra por cada plantilla enviada según el país (los mensajes de autenticación y utilidad cuestan unos pocos centavos de dólar cada uno en Latinoamérica; revisa la tarifa vigente en la página de precios de WhatsApp Business). Cada reserva web usa normalmente 2 mensajes (código + aviso) y uno más si la confirma un empleado. La tabla `whatsapp_envios` registra cada envío para que controles el gasto.
+
+**Sin configurar:** en desarrollo funciona en *modo prueba* (el código aparece en pantalla y en la consola del servidor); en producción las reservas web no piden código, como antes, y el servidor muestra un aviso al arrancar.
+
+## 9. Seguridad
 
 | Tema | Qué hace la plataforma |
 |---|---|
@@ -213,7 +251,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 | Sesiones | Duran 12 h y se verifican contra la base en cada acción: **desactivar un empleado, cambiarle rol o sede, o resetear su clave lo saca al instante**. Cambiar tu contraseña cierra tus otras sesiones. |
 | Permisos | El operador solo accede a su sede; se valida en el servidor, no solo en la pantalla. |
 | Ataques web | Consultas SQL parametrizadas; todo texto de usuarios se muestra escapado; política CSP que solo permite nuestros propios scripts; la app no se puede incrustar en otra página; HTTPS forzado (HSTS) en producción; la API no se guarda en caché. |
-| Abuso | Límite de intentos en login (30 / 15 min) y en reservas públicas (20 / 15 min) por dispositivo. |
+| Abuso | Límite de intentos en login (30 / 15 min) y en reservas públicas (20 / 15 min) por dispositivo. **Verificación del celular por WhatsApp** antes de aceptar una reserva web (sección 8). |
 | Datos íntegros | La base impide reservas dobles y stock negativo; ventas atómicas; las ventas se anulan, no se borran. |
 | Trazabilidad | Kardex de inventario con usuario y hora, e **historial de cada reserva** (quién la creó, confirmó, canceló o marcó pagada). |
 | Datos personales | El cliente debe aceptar la [política de tratamiento de datos](public/privacidad.html) (`/privacidad`) para reservar; se guarda la fecha de aceptación. Completa tus datos legales en `responsable_datos` de `public/home.json` y revisa el texto con tu abogado. |
@@ -222,7 +260,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 
 Recomendaciones de operación: usa contraseñas distintas por empleado (no compartidas), desactiva de inmediato a quien deje de trabajar contigo, rota `BI_API_KEY` si sospechas que se filtró y mantén los respaldos diarios.
 
-## 9. Respaldos
+## 10. Respaldos
 
 Con Docker:
 

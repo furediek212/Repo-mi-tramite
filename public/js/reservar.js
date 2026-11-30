@@ -84,16 +84,90 @@ $('#form').onsubmit = async (e) => {
     const r = await api('/api/public/reservas', { method: 'POST', body: {
       cancha_id: st.cancha.id, fecha: st.fecha, hora: st.hora, duracion: st.duracion,
       nombre: $('#nombre').value, telefono: $('#telefono').value, email: $('#email').value, acepta_datos: $('#aceptaDatos').checked } });
-    $('#flujo').classList.add('oculto'); $('#exito').classList.remove('oculto');
-    $('#codigo').textContent = r.codigo;
-    $('#detalleExito').innerHTML = `${esc(r.sede)} · ${esc(r.cancha)}<br>${fechaLarga(r.inicio)} de ${hora(r.inicio)} a ${hora(r.fin)} · ${dinero(r.precio)}<br>
-      Estado: ${estadoTag(r.estado)}${r.estado === 'pendiente' ? '<br><span class="suave">La sede confirmará tu reserva.</span>' : ''}`;
-    window.scrollTo(0, 0);
+    st.reserva = r; st.telefono = $('#telefono').value;
+    if (r.requiere_verificacion) mostrarVerificacion(r); else mostrarExito(r);
   } catch (err) {
     aviso($('#msg'), err.message);
     if (err.status === 409) cargarSlots();
     $('#btnReservar').disabled = false;
   }
+};
+
+function mostrarExito(r) {
+  for (const id of ['#flujo', '#verificar']) $(id).classList.add('oculto');
+  $('#exito').classList.remove('oculto');
+  $('#codigo').textContent = r.codigo;
+  $('#detalleExito').innerHTML = `${esc(r.sede)} · ${esc(r.cancha)}<br>${fechaLarga(r.inicio)} de ${hora(r.inicio)} a ${hora(r.fin)} · ${dinero(r.precio)}<br>
+    Estado: ${estadoTag(r.estado)}${r.estado === 'pendiente' ? '<br><span class="suave">La sede confirmará tu reserva y te avisaremos por WhatsApp.</span>' : ''}`;
+  clearInterval(st.reloj);
+  window.scrollTo(0, 0);
+}
+
+// ---- Verificación por WhatsApp ----
+function mostrarVerificacion(r) {
+  $('#flujo').classList.add('oculto'); $('#verificar').classList.remove('oculto');
+  $('#vTel').textContent = r.telefono_oculto;
+  $('#vResumen').textContent = `${r.sede} · ${r.cancha} · ${fechaLarga(r.inicio)} · ${hora(r.inicio)}–${hora(r.fin)} · ${dinero(r.precio)}`;
+  $('#vPrueba').textContent = r.codigo_prueba ? `Modo de prueba (WhatsApp sin configurar): el código es ${r.codigo_prueba}` : '';
+  aviso($('#vMsg'), '');
+  $('#otp').value = ''; $('#btnVerificar').disabled = false;
+  iniciarReloj(r.expira_en);
+  window.scrollTo(0, 0);
+  setTimeout(() => $('#otp').focus(), 100);
+}
+
+function iniciarReloj(expiraISO) {
+  clearInterval(st.reloj);
+  const fin = Date.now() + Math.max(0, new Date(expiraISO).getTime() - Date.now());
+  const inicioReenvio = Date.now();
+  const tic = () => {
+    const seg = Math.max(0, Math.round((fin - Date.now()) / 1000));
+    $('#vReloj').textContent = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    const espera = 60 - Math.round((Date.now() - inicioReenvio) / 1000);
+    $('#btnReenviar').disabled = espera > 0 || seg === 0;
+    $('#btnReenviar').textContent = espera > 0 ? `Reenviar código (${espera}s)` : 'Reenviar código';
+    if (seg === 0) {
+      clearInterval(st.reloj);
+      aviso($('#vMsg'), 'Se acabó el tiempo y el horario se liberó. Puedes volver a reservar.');
+      $('#btnVerificar').disabled = true;
+    }
+  };
+  tic(); st.reloj = setInterval(tic, 1000);
+}
+
+$('#otp').oninput = (e) => {
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+  if (e.target.value.length === 6) $('#formOtp').requestSubmit(); // al pegar o autocompletar el código
+};
+$('#formOtp').onsubmit = async (e) => {
+  e.preventDefault();
+  if ($('#btnVerificar').disabled) return;
+  $('#btnVerificar').disabled = true; aviso($('#vMsg'), '');
+  try {
+    const r = await api(`/api/public/reservas/${st.reserva.codigo}/verificar`, { method: 'POST', body: { telefono: st.telefono, otp: $('#otp').value } });
+    mostrarExito({ ...st.reserva, ...r });
+  } catch (err) {
+    aviso($('#vMsg'), err.message);
+    if (err.status === 410 || err.status === 429) { clearInterval(st.reloj); $('#btnReenviar').disabled = true; return; }
+    $('#btnVerificar').disabled = false; $('#otp').select();
+  }
+};
+$('#btnReenviar').onclick = async () => {
+  $('#btnReenviar').disabled = true;
+  try {
+    const r = await api(`/api/public/reservas/${st.reserva.codigo}/reenviar`, { method: 'POST', body: { telefono: st.telefono } });
+    Object.assign(st.reserva, r);
+    mostrarVerificacion(st.reserva);
+    aviso($('#vMsg'), 'Te enviamos un código nuevo.', 'ok');
+  } catch (err) { aviso($('#vMsg'), err.message); }
+};
+$('#btnCambiarTel').onclick = async () => {
+  // Libera el horario apartado con el número equivocado y vuelve al formulario con la misma selección.
+  clearInterval(st.reloj);
+  try { await api(`/api/public/reservas/${st.reserva.codigo}/cancelar`, { method: 'POST', body: { telefono: st.telefono } }); } catch { /* ya expiró */ }
+  $('#verificar').classList.add('oculto'); $('#flujo').classList.remove('oculto');
+  $('#btnReservar').disabled = false;
+  $('#telefono').focus(); $('#telefono').select();
 };
 
 // Consultar / cancelar

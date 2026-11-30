@@ -3,6 +3,7 @@ const db = require('../db');
 const { wrap, HttpError, entero, validarFecha, texto, ahoraLocal } = require('../util');
 const { sedeDe } = require('../auth');
 const { crearReserva, disponibilidad, registrarHistorial } = require('../services/reservas');
+const verif = require('../services/verificacion');
 
 const r = express.Router();
 const ESTADOS = ['pendiente', 'confirmada', 'completada', 'cancelada', 'no_asistio'];
@@ -16,6 +17,7 @@ async function verificarAccesoCancha(req, canchaId) {
 // Lista de reservas por rango de fechas (por defecto hoy) y sede.
 r.get('/', wrap(async (req, res) => {
   const sede = sedeDe(req, req.query.sede_id);
+  await verif.expirarVencidas();
   const desde = validarFecha(req.query.desde || req.query.fecha || ahoraLocal().fecha, 'desde');
   const hasta = validarFecha(req.query.hasta || desde, 'hasta');
   const estado = req.query.estado && ESTADOS.includes(req.query.estado) ? req.query.estado : null;
@@ -37,6 +39,7 @@ r.get('/', wrap(async (req, res) => {
 r.get('/disponibilidad', wrap(async (req, res) => {
   const canchaId = entero(req.query.cancha_id, 'cancha_id');
   await verificarAccesoCancha(req, canchaId);
+  await verif.expirarVencidas();
   res.json(await disponibilidad(canchaId, req.query.fecha));
 }));
 
@@ -44,6 +47,7 @@ r.post('/', wrap(async (req, res) => {
   const b = req.body || {};
   const canchaId = entero(b.cancha_id, 'cancha_id');
   await verificarAccesoCancha(req, canchaId);
+  await verif.expirarVencidas();
   const origen = ['mostrador', 'telefono'].includes(b.origen) ? b.origen : 'mostrador';
   const reserva = await crearReserva({
     cancha_id: canchaId, fecha: b.fecha, hora: b.hora, duracion: b.duracion,
@@ -87,6 +91,8 @@ r.patch('/:id', wrap(async (req, res) => {
       if (cambiaNotas && notas !== actual.notas) await registrarHistorial(c, id, req.user.id, 'notas', notas || '(notas borradas)');
       return rows[0];
     });
+    // Al confirmar una reserva hecha por la web, el cliente recibe el aviso por WhatsApp.
+    if (estado === 'confirmada' && actual.estado !== 'confirmada' && actual.origen === 'web') verif.avisarEstado(id);
     res.json(fila);
   } catch (e) {
     if (e.code === '23P01') throw new HttpError(409, 'Ese horario ya está ocupado por otra reserva');

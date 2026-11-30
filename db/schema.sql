@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS reservas (
   inicio       TIMESTAMP NOT NULL,
   fin          TIMESTAMP NOT NULL,
   estado       TEXT NOT NULL DEFAULT 'pendiente'
-               CHECK (estado IN ('pendiente','confirmada','completada','cancelada','no_asistio')),
+               CHECK (estado IN ('sin_verificar','pendiente','confirmada','completada','cancelada','no_asistio','expirada')),
   precio       NUMERIC(12,2) NOT NULL CHECK (precio >= 0),
   pagado       BOOLEAN NOT NULL DEFAULT FALSE,
   origen       TEXT NOT NULL DEFAULT 'mostrador' CHECK (origen IN ('web','mostrador','telefono')),
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS reservas (
 DO $$ BEGIN
   ALTER TABLE reservas ADD CONSTRAINT reservas_sin_solape
     EXCLUDE USING gist (cancha_id WITH =, tsrange(inicio, fin, '[)') WITH &&)
-    WHERE (estado NOT IN ('cancelada','no_asistio'));
+    WHERE (estado NOT IN ('cancelada','no_asistio','expirada'));
 EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
 CREATE INDEX IF NOT EXISTS reservas_inicio_idx ON reservas (inicio);
 
@@ -226,3 +226,44 @@ JOIN reservas r ON r.id = h.reserva_id
 JOIN canchas c ON c.id = r.cancha_id
 JOIN sedes s ON s.id = c.sede_id
 LEFT JOIN usuarios u ON u.id = h.usuario_id;
+
+-- =====================================================================
+-- Verificación por WhatsApp (v1.2)
+-- sin_verificar: la reserva web guarda el horario unos minutos mientras el cliente escribe
+--                el código que le llegó por WhatsApp. Si no lo hace, pasa a 'expirada' y libera la cancha.
+-- =====================================================================
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reservas_estado_check'
+                 AND pg_get_constraintdef(oid) LIKE '%sin_verificar%') THEN
+    ALTER TABLE reservas DROP CONSTRAINT IF EXISTS reservas_estado_check;
+    ALTER TABLE reservas ADD CONSTRAINT reservas_estado_check
+      CHECK (estado IN ('sin_verificar','pendiente','confirmada','completada','cancelada','no_asistio','expirada'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reservas_sin_solape'
+                 AND pg_get_constraintdef(oid) LIKE '%expirada%') THEN
+    ALTER TABLE reservas DROP CONSTRAINT IF EXISTS reservas_sin_solape;
+    ALTER TABLE reservas ADD CONSTRAINT reservas_sin_solape
+      EXCLUDE USING gist (cancha_id WITH =, tsrange(inicio, fin, '[)') WITH &&)
+      WHERE (estado NOT IN ('cancelada','no_asistio','expirada'));
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS reservas_verificacion (
+  reserva_id    INT PRIMARY KEY REFERENCES reservas(id) ON DELETE CASCADE,
+  codigo_hash   TEXT NOT NULL,              -- nunca se guarda el código en claro
+  intentos      INT NOT NULL DEFAULT 0,
+  envios        INT NOT NULL DEFAULT 1,
+  ultimo_envio  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expira_en     TIMESTAMPTZ NOT NULL,
+  verificada_en TIMESTAMPTZ
+);
+-- Registro de mensajes enviados por teléfono (para limitar abusos y para control de costos)
+CREATE TABLE IF NOT EXISTS whatsapp_envios (
+  id         SERIAL PRIMARY KEY,
+  telefono   TEXT NOT NULL,
+  tipo       TEXT NOT NULL,                 -- codigo, aviso
+  ok         BOOLEAN NOT NULL,
+  error      TEXT,
+  creado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS whatsapp_envios_tel_idx ON whatsapp_envios (telefono, creado_en);

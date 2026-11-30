@@ -25,6 +25,12 @@ services:
         value: "false"
       - key: HORAS_MIN_CANCELACION
         value: "2"
+      - key: WHATSAPP_TOKEN        # ver README, sección WhatsApp
+        sync: false
+      - key: WHATSAPP_PHONE_ID
+        sync: false
+      - key: WHATSAPP_PAIS
+        value: "57"
       - key: ADMIN_EMAIL
         sync: false          # Render te lo pedirá al crear el Blueprint
       - key: ADMIN_PASSWORD

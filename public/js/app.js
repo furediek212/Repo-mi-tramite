@@ -164,7 +164,9 @@ VISTAS.reservas = async (cont) => {
   const todas = canchas.filter((c) => c.activa);
   if (!todas.find((c) => c.id === ui.canchaMovil)) ui.canchaMovil = todas[0]?.id;
   const activas = esMovil() ? todas.filter((c) => c.id === ui.canchaMovil) : todas;
-  const vivas = reservas.filter((r) => !['cancelada', 'no_asistio'].includes(r.estado));
+  const vivas = reservas.filter((r) => !['cancelada', 'no_asistio', 'expirada'].includes(r.estado));
+  const expiradas = reservas.filter((r) => r.estado === 'expirada').length;
+  const listado = reservas.filter((r) => r.estado !== 'expirada'); // las expiradas no ocupan cancha: se ocultan del listado
   const filas = [];
   for (let m = sede.hora_apertura * 60; m < sede.hora_cierre * 60; m += 30) {
     const h = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -189,9 +191,9 @@ VISTAS.reservas = async (cont) => {
       <div class="chips-cancha">${todas.map((c) => `<button class="opcion chico ${c.id === ui.canchaMovil ? 'sel' : ''}" data-cm="${c.id}">${esc(c.nombre)} · ${c.tipo}</button>`).join('')}</div>
       ${activas.length ? `<table><tr><th></th>${activas.map((c) => `<th>${esc(c.nombre)}<br><small>${c.tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'}</small></th>`).join('')}</tr>${filas.join('')}</table>` : '<p class="suave">Esta sede no tiene canchas activas.</p>'}
       <p class="suave"><small>Haz clic en un espacio vacío para reservar, o en una reserva para gestionarla. 💵 = pagada.</small></p></div>
-    <div class="tarjeta tabla-scroll"><h3>Listado del día (${reservas.length})</h3>
+    <div class="tarjeta tabla-scroll"><h3>Listado del día (${listado.length})</h3>${expiradas ? `<p class="suave" style="margin-top:-6px"><small>${expiradas} reserva(s) web expiraron porque el cliente no escribió el código de WhatsApp.</small></p>` : ''}
       <table><tr><th>Hora</th><th>Cancha</th><th>Cliente</th><th>Origen</th><th>Estado</th><th class="num">Precio</th><th>Pago</th><th>Código</th></tr>
-      ${reservas.map((r) => `<tr data-r="${r.id}" style="cursor:pointer"><td>${hora(r.inicio)}–${hora(r.fin)}</td><td>${esc(r.cancha)}</td>
+      ${listado.map((r) => `<tr data-r="${r.id}" style="cursor:pointer"><td>${hora(r.inicio)}–${hora(r.fin)}</td><td>${esc(r.cancha)}</td>
         <td class="titulo-celda" data-label="">${esc(r.cliente)} <small class="suave">${esc(r.cliente_telefono)}</small></td><td class="ocultar-movil">${esc(r.origen)}</td><td>${estadoTag(r.estado)}</td>
         <td class="num">${dinero(r.precio)}</td><td>${r.pagado ? '✅' : '—'}</td><td><code>${esc(r.codigo)}</code></td></tr>`).join('') || '<tr><td colspan="8" class="suave">Sin reservas.</td></tr>'}
       </table></div>`;
@@ -216,9 +218,9 @@ VISTAS.reservas = async (cont) => {
 
 function detalleReserva(r) {
   const acciones = [];
-  if (r.estado === 'pendiente') acciones.push(['confirmada', 'Confirmar', '']);
-  if (['pendiente', 'confirmada'].includes(r.estado)) acciones.push(['completada', 'Marcar jugada', ''], ['no_asistio', 'No asistió', 'sec'], ['cancelada', 'Cancelar', 'peligro']);
-  if (['cancelada', 'no_asistio'].includes(r.estado)) acciones.push(['confirmada', 'Reactivar', 'sec']);
+  if (['pendiente', 'sin_verificar'].includes(r.estado)) acciones.push(['confirmada', 'Confirmar', '']);
+  if (['pendiente', 'confirmada', 'sin_verificar'].includes(r.estado)) acciones.push(['completada', 'Marcar jugada', ''], ['no_asistio', 'No asistió', 'sec'], ['cancelada', 'Cancelar', 'peligro']);
+  if (['cancelada', 'no_asistio', 'expirada'].includes(r.estado)) acciones.push(['confirmada', 'Reactivar', 'sec']);
   abrirModal(`<h2>Reserva <code>${esc(r.codigo)}</code></h2>
     <p>${estadoTag(r.estado)} ${r.pagado ? '<span class="etiqueta e-completada">Pagada</span>' : '<span class="etiqueta">Sin pagar</span>'}</p>
     <table>

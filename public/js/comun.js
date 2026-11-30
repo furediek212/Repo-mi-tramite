@@ -6,7 +6,7 @@ const hora = (ts) => String(ts || '').slice(11, 16);
 const fechaLarga = (f) => new Date(f.slice(0, 10) + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
 const sumarDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const ESTADOS = { pendiente: 'Pendiente', confirmada: 'Confirmada', completada: 'Completada', cancelada: 'Cancelada', no_asistio: 'No asistió' };
+const ESTADOS = { sin_verificar: 'Esperando código WhatsApp', expirada: 'Expirada (sin verificar)', pendiente: 'Pendiente', confirmada: 'Confirmada', completada: 'Completada', cancelada: 'Cancelada', no_asistio: 'No asistió' };
 const estadoTag = (e) => `<span class="etiqueta e-${esc(e)}">${ESTADOS[e] || esc(e)}</span>`;
 
 async function api(url, { method = 'GET', body, token } = {}) {

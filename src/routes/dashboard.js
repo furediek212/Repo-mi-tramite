@@ -10,11 +10,11 @@ r.get('/', wrap(async (req, res) => {
   const fecha = validarFecha(req.query.fecha || ahoraLocal().fecha);
   const [reservas, ventas, bajo, porSede, topProductos] = await Promise.all([
     db.query(
-      `SELECT count(*) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio'))::int AS activas,
+      `SELECT count(*) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio','expirada','sin_verificar'))::int AS activas,
               count(*) FILTER (WHERE r.estado = 'pendiente')::int AS pendientes,
               count(*) FILTER (WHERE r.estado = 'cancelada')::int AS canceladas,
-              COALESCE(sum(r.precio) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio')), 0) AS ingreso_canchas,
-              COALESCE(sum(EXTRACT(EPOCH FROM r.fin - r.inicio)/3600) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio')), 0)::float AS horas_reservadas
+              COALESCE(sum(r.precio) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio','expirada','sin_verificar')), 0) AS ingreso_canchas,
+              COALESCE(sum(EXTRACT(EPOCH FROM r.fin - r.inicio)/3600) FILTER (WHERE r.estado NOT IN ('cancelada','no_asistio','expirada','sin_verificar')), 0)::float AS horas_reservadas
        FROM reservas r JOIN canchas c ON c.id = r.cancha_id
        WHERE r.inicio >= $1::date AND r.inicio < $1::date + 1 AND ($2::int IS NULL OR c.sede_id = $2)`, [fecha, sede]),
     db.query(
@@ -27,9 +27,9 @@ r.get('/', wrap(async (req, res) => {
     db.query(
       `SELECT s.id, s.nombre,
          (SELECT count(*) FROM reservas r JOIN canchas c ON c.id = r.cancha_id WHERE c.sede_id = s.id
-            AND r.inicio >= $1::date AND r.inicio < $1::date + 1 AND r.estado NOT IN ('cancelada','no_asistio'))::int AS reservas,
+            AND r.inicio >= $1::date AND r.inicio < $1::date + 1 AND r.estado NOT IN ('cancelada','no_asistio','expirada','sin_verificar'))::int AS reservas,
          (SELECT COALESCE(sum(r.precio),0) FROM reservas r JOIN canchas c ON c.id = r.cancha_id WHERE c.sede_id = s.id
-            AND r.inicio >= $1::date AND r.inicio < $1::date + 1 AND r.estado NOT IN ('cancelada','no_asistio')) AS ingreso_canchas,
+            AND r.inicio >= $1::date AND r.inicio < $1::date + 1 AND r.estado NOT IN ('cancelada','no_asistio','expirada','sin_verificar')) AS ingreso_canchas,
          (SELECT COALESCE(sum(v.total),0) FROM ventas v WHERE v.sede_id = s.id AND NOT v.anulada
             AND v.creado_en >= $1::date AND v.creado_en < $1::date + 1) AS ventas
        FROM sedes s WHERE s.activa AND ($2::int IS NULL OR s.id = $2) ORDER BY s.nombre`, [fecha, sede]),
