@@ -42,8 +42,6 @@ th { font-size: 12px; text-transform: uppercase; color: var(--suave); letter-spa
 .e-confirmada { background: var(--azul-claro); color: var(--azul); }
 .e-completada { background: var(--verde-claro); color: var(--verde-osc); }
 .e-cancelada, .e-no_asistio { background: var(--rojo-claro); color: var(--rojo); }
-.e-sin_verificar { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
-.e-expirada { background: #f1f5f9; color: #94a3b8; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: #fff; border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px; }
 .kpi .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }

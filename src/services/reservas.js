@@ -44,7 +44,7 @@ async function disponibilidad(canchaId, fecha) {
   const cancha = await obtenerCancha(db, canchaId);
   const { rows } = await db.query(
     `SELECT inicio, fin FROM reservas
-     WHERE cancha_id = $1 AND estado NOT IN ('cancelada','no_asistio','expirada')
+     WHERE cancha_id = $1 AND estado NOT IN ('cancelada','no_asistio')
        AND inicio < ($2::date + 1) AND fin > $2::date`,
     [canchaId, fecha]
   );
