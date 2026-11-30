@@ -226,3 +226,21 @@ JOIN reservas r ON r.id = h.reserva_id
 JOIN canchas c ON c.id = r.cancha_id
 JOIN sedes s ON s.id = c.sede_id
 LEFT JOIN usuarios u ON u.id = h.usuario_id;
+
+-- =====================================================================
+-- Avisos al coordinador de cada sede por WhatsApp (v1.2)
+-- =====================================================================
+-- Celulares que reciben el aviso de cada reserva web de la sede (uno o varios, separados por coma)
+ALTER TABLE sedes ADD COLUMN IF NOT EXISTS whatsapp_avisos TEXT;
+
+-- Registro de cada mensaje enviado (control de costos y diagnóstico)
+CREATE TABLE IF NOT EXISTS whatsapp_envios (
+  id          SERIAL PRIMARY KEY,
+  telefono    TEXT NOT NULL,
+  tipo        TEXT NOT NULL,                 -- nueva_reserva
+  reserva_id  INT REFERENCES reservas(id) ON DELETE SET NULL,
+  ok          BOOLEAN NOT NULL,
+  error       TEXT,
+  creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS whatsapp_envios_fecha_idx ON whatsapp_envios (creado_en);

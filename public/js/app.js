@@ -56,6 +56,18 @@ async function iniciar() {
   sel.disabled = !esAdmin();
   ui.sedeId = esAdmin() ? null : sesion.usuario.sede_id;
   if (ui.sedeId) sel.value = ui.sedeId;
+  const codigoEnlace = new URLSearchParams(location.search).get('r');
+  if (codigoEnlace) {
+    history.replaceState(null, '', '/app#reservas');
+    try {
+      const r = await api(`/api/reservas/codigo/${encodeURIComponent(codigoEnlace)}`);
+      ui.fecha = r.inicio.slice(0, 10);
+      if (esAdmin()) { ui.sedeId = r.sede_id; sel.value = r.sede_id; }
+      ir('reservas');
+      detalleReserva(r);
+      return;
+    } catch (err) { alert(err.message); }
+  }
   ir(location.hash.slice(1) || 'inicio');
 }
 function mostrarLogin() { $('#vistaApp').classList.add('oculto'); $('#vistaLogin').classList.remove('oculto'); }
@@ -129,13 +141,28 @@ function enlazarFecha(cont) {
   cont.querySelectorAll('[data-dia]').forEach((b) => { b.onclick = () => { const n = Number(b.dataset.dia); ui.fecha = n ? sumarDias(ui.fecha, n) : hoyLocal(); render(); }; });
 }
 
+// ---------- WhatsApp / llamada al cliente desde el celular del coordinador ----------
+function telInternacional(tel) {
+  const d = String(tel || '').replace(/\D/g, '');
+  const pais = sesion.usuario?.whatsapp_pais || '57';
+  return String(tel).trim().startsWith('+') || d.length !== 10 ? d : pais + d;
+}
+/** Enlace de WhatsApp con el mensaje de confirmación ya escrito (el coordinador solo toca "enviar"). */
+function waConfirmar(r) {
+  const nombre = String(r.cliente || '').split(' ')[0];
+  const txt = `Hola ${nombre}, te escribimos de ${r.sede} ⚽. Te confirmamos tu reserva: ${r.cancha} (${r.tipo_cancha === 'F5' ? 'Fútbol 5' : 'Fútbol 8'}), `
+    + `${fechaLarga(r.inicio)} de ${hora(r.inicio)} a ${hora(r.fin)}. Valor: ${dinero(r.precio)}. Código: ${r.codigo}. ¡Te esperamos!`;
+  return `https://wa.me/${telInternacional(r.cliente_telefono)}?text=${encodeURIComponent(txt)}`;
+}
+
 // ================= VISTAS =================
 const VISTAS = {};
 
 // ---------- Inicio ----------
 VISTAS.inicio = async (cont) => {
-  const d = await api(`/api/dashboard?fecha=${ui.fecha}&${qsSede()}`);
-  cont.innerHTML = `<div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
+  const [d, porConfirmar] = await Promise.all([api(`/api/dashboard?fecha=${ui.fecha}&${qsSede()}`), api(`/api/reservas/por-confirmar?${qsSede()}`)]);
+  cont.innerHTML = `${tarjetaPorConfirmar(porConfirmar)}
+    <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
     <div class="kpis">
       <div class="kpi"><div class="t">Reservas activas</div><div class="v">${d.reservas.activas}</div></div>
       <div class="kpi"><div class="t">Pendientes por confirmar</div><div class="v">${d.reservas.pendientes}</div></div>
@@ -150,7 +177,33 @@ VISTAS.inicio = async (cont) => {
       <div class="tarjeta"><h3>⚠️ Stock bajo el mínimo</h3>${d.bajo_minimo.length ? `<table>${d.bajo_minimo.map((p) => `<tr><td>${esc(p.nombre)}<br><small class="suave">${esc(p.sede)}</small></td><td class="num"><b>${p.stock}</b> / mín ${p.stock_minimo}</td></tr>`).join('')}</table>` : '<p class="suave">Todo en orden.</p>'}</div>
     </div>`;
   enlazarFecha(cont);
+  enlazarPorConfirmar(cont, porConfirmar);
 };
+
+function tarjetaPorConfirmar(lista) {
+  if (!lista.length) return '<div class="aviso ok">✅ No hay reservas web pendientes por confirmar.</div>';
+  return `<div class="tarjeta" style="border:2px solid var(--ambar)"><h3>📲 Por confirmar (${lista.length})</h3>
+    <p class="suave" style="margin-top:-6px">Escríbele al cliente, y cuando responda toca <b>Confirmar</b>.</p>
+    ${lista.map((r) => `<div class="pc-item" style="border-top:1px solid var(--borde);padding:10px 0">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div><b>${esc(r.cliente)}</b> · <a href="tel:${esc(r.cliente_telefono)}">${esc(r.cliente_telefono)}</a><br>
+          <span class="suave">${ui.sedeId ? '' : esc(r.sede) + ' · '}${esc(r.cancha)} (${r.tipo_cancha}) · ${fechaLarga(r.inicio)} · <b>${hora(r.inicio)}–${hora(r.fin)}</b> · ${dinero(r.precio)}</span></div>
+      </div>
+      <div class="opciones" style="margin-top:8px">
+        <a class="btn" style="background:#25d366" target="_blank" rel="noopener" href="${esc(waConfirmar(r))}">💬 WhatsApp</a>
+        <a class="btn sec" href="tel:${esc(r.cliente_telefono)}" style="background:#fff;color:var(--texto);border-color:#cbd5e1">📞 Llamar</a>
+        <button data-pc-ok="${r.id}">✅ Confirmar</button>
+        <button class="sec" data-pc-ver="${r.id}">Ver</button>
+      </div></div>`).join('')}</div>`;
+}
+function enlazarPorConfirmar(cont, lista) {
+  cont.querySelectorAll('[data-pc-ok]').forEach((b) => { b.onclick = async () => {
+    b.disabled = true;
+    try { await api(`/api/reservas/${b.dataset.pcOk}`, { method: 'PATCH', body: { estado: 'confirmada' } }); render(); }
+    catch (err) { alert(err.message); b.disabled = false; }
+  }; });
+  cont.querySelectorAll('[data-pc-ver]').forEach((b) => { b.onclick = () => detalleReserva(lista.find((r) => r.id === Number(b.dataset.pcVer))); });
+}
 
 // ---------- Reservas ----------
 VISTAS.reservas = async (cont) => {
@@ -225,13 +278,15 @@ function detalleReserva(r) {
       <tr><th>Sede / cancha</th><td>${esc(r.sede)} · ${esc(r.cancha)} (${r.tipo_cancha})</td></tr>
       <tr><th>Horario</th><td>${fechaLarga(r.inicio)} · ${hora(r.inicio)}–${hora(r.fin)}</td></tr>
       <tr><th>Cliente</th><td>${esc(r.cliente)}<br><a href="tel:${esc(r.cliente_telefono)}">${esc(r.cliente_telefono)}</a>
-        · <a target="_blank" rel="noopener" href="https://wa.me/${esc(r.cliente_telefono.replace(/\D/g, ''))}">WhatsApp</a>${r.cliente_email ? `<br>${esc(r.cliente_email)}` : ''}</td></tr>
+        · <a target="_blank" rel="noopener" href="https://wa.me/${esc(telInternacional(r.cliente_telefono))}">WhatsApp</a>${r.cliente_email ? `<br>${esc(r.cliente_email)}` : ''}</td></tr>
       <tr><th>Precio</th><td>${dinero(r.precio)}</td></tr>
       <tr><th>Origen</th><td>${esc(r.origen)}</td></tr>
       ${r.notas ? `<tr><th>Notas</th><td>${esc(r.notas)}</td></tr>` : ''}
     </table>
     <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">Historial de cambios</summary><div id="rHist" class="suave">Cargando…</div></details>
     <div id="rMsg"></div>
+    ${['pendiente', 'confirmada'].includes(r.estado) ? `<a class="btn" style="background:#25d366;width:100%;margin-top:12px" target="_blank" rel="noopener"
+      href="${esc(waConfirmar(r))}">💬 Enviar confirmación por WhatsApp</a>` : ''}
     <div class="acciones">
       <button class="sec" id="rCerrar">Cerrar</button>
       <button class="sec" id="rPago">${r.pagado ? 'Marcar sin pagar' : '💵 Marcar pagada'}</button>
@@ -400,6 +455,8 @@ VISTAS.config = async (cont) => {
   const horas = Array.from({ length: 25 }, (_, i) => [i, `${i}:00`]);
   const camposSede = [{ k: 'nombre', label: 'Nombre', req: true }, { k: 'direccion', label: 'Dirección' }, { k: 'telefono', label: 'Teléfono' },
     { k: 'hora_apertura', label: 'Abre', type: 'select', opts: horas.slice(0, 24) }, { k: 'hora_cierre', label: 'Cierra', type: 'select', opts: horas.slice(1) },
+    { k: 'whatsapp_avisos', label: 'WhatsApp del coordinador (recibe cada reserva web)', type: 'tel',
+      ayuda: 'Uno o varios celulares separados por coma. Ej.: 3001234567, 3109876543' },
     { k: 'activa', label: 'Activa', type: 'checkbox' }];
   const camposCancha = [{ k: 'sede_id', label: 'Sede', type: 'select', opts: opcionesSedes() }, { k: 'nombre', label: 'Nombre', req: true },
     { k: 'tipo', label: 'Tipo', type: 'select', opts: [['F5', 'Fútbol 5'], ['F8', 'Fútbol 8']] },
@@ -412,8 +469,8 @@ VISTAS.config = async (cont) => {
   const fixNum = (v) => ({ ...v, hora_apertura: Number(v.hora_apertura), hora_cierre: Number(v.hora_cierre) });
   cont.innerHTML = `
     <div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Sedes</h3><div style="flex:0"><button id="nSede">+ Sede</button></div></div>
-      <table><tr><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Horario</th><th>Canchas</th><th>Estado</th><th></th></tr>
-      ${sedes.map((s) => `<tr><td>${esc(s.nombre)}</td><td>${esc(s.direccion || '')}</td><td>${esc(s.telefono || '')}</td><td>${s.hora_apertura}:00–${s.hora_cierre}:00</td>
+      <table><tr><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Horario</th><th>Coordinador (WhatsApp)</th><th>Canchas</th><th>Estado</th><th></th></tr>
+      ${sedes.map((s) => `<tr><td>${esc(s.nombre)}</td><td>${esc(s.direccion || '')}</td><td>${esc(s.telefono || '')}</td><td>${s.hora_apertura}:00–${s.hora_cierre}:00</td><td>${s.whatsapp_avisos ? esc(s.whatsapp_avisos) : '<span class="suave">Sin configurar</span>'}</td>
         <td>${canchas.filter((c) => c.sede_id === s.id).length}</td><td>${s.activa ? 'Activa' : 'Inactiva'}</td><td><button class="sec chico" data-s="${s.id}">Editar</button></td></tr>`).join('')}</table></div>
     <div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Canchas</h3><div style="flex:0"><button id="nCancha" ${sedes.length ? '' : 'disabled'}>+ Cancha</button></div></div>
       <table><tr><th>Sede</th><th>Cancha</th><th>Tipo</th><th class="num">Precio/hora</th><th>Estado</th><th></th></tr>

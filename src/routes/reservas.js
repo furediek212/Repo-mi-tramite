@@ -34,6 +34,29 @@ r.get('/', wrap(async (req, res) => {
   res.json(rows);
 }));
 
+const SELECT_RESERVA = `SELECT r.*, c.nombre AS cancha, c.tipo AS tipo_cancha, c.sede_id, s.nombre AS sede,
+            cl.nombre AS cliente, cl.telefono AS cliente_telefono, cl.email AS cliente_email
+     FROM reservas r JOIN canchas c ON c.id = r.cancha_id JOIN sedes s ON s.id = c.sede_id
+     JOIN clientes cl ON cl.id = r.cliente_id`;
+
+// Reservas web por confirmar (de hoy en adelante): la lista de trabajo del coordinador.
+r.get('/por-confirmar', wrap(async (req, res) => {
+  const sede = sedeDe(req, req.query.sede_id);
+  const { rows } = await db.query(
+    `${SELECT_RESERVA} WHERE r.estado = 'pendiente' AND r.fin > $1::timestamp AND ($2::int IS NULL OR c.sede_id = $2)
+     ORDER BY r.inicio LIMIT 200`, [ahoraLocal().ts, sede]
+  );
+  res.json(rows);
+}));
+
+// Buscar por código (enlace que llega en el WhatsApp del coordinador).
+r.get('/codigo/:codigo', wrap(async (req, res) => {
+  const { rows } = await db.query(`${SELECT_RESERVA} WHERE r.codigo = $1`, [String(req.params.codigo).toUpperCase().slice(0, 12)]);
+  if (!rows[0]) throw new HttpError(404, 'Reserva no encontrada');
+  sedeDe(req, rows[0].sede_id);
+  res.json(rows[0]);
+}));
+
 r.get('/disponibilidad', wrap(async (req, res) => {
   const canchaId = entero(req.query.cancha_id, 'cancha_id');
   await verificarAccesoCancha(req, canchaId);

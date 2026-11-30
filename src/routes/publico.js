@@ -4,9 +4,10 @@ const rateLimit = require('express-rate-limit');
 const db = require('../db');
 const { wrap, HttpError, entero, ahoraLocal } = require('../util');
 const { disponibilidad, crearReserva, registrarHistorial, DURACIONES } = require('../services/reservas');
+const wa = require('../services/whatsapp');
 
 const r = express.Router();
-const limiteReservas = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+const limiteReservas = rateLimit({ windowMs: 15 * 60 * 1000, limit: () => Number(process.env.LIMITE_RESERVAS_15MIN || 20), standardHeaders: true, legacyHeaders: false,
   message: { error: 'Demasiadas solicitudes, intenta más tarde' } });
 
 r.get('/sedes', wrap(async (_req, res) => {
@@ -32,6 +33,7 @@ r.post('/reservas', limiteReservas, wrap(async (req, res) => {
     cliente: { nombre: b.nombre, telefono: b.telefono, email: b.email, acepta_datos: true },
     origen: 'web', estado: process.env.AUTO_CONFIRMAR_WEB === 'true' ? 'confirmada' : 'pendiente', notas: b.notas,
   });
+  wa.avisarNuevaReserva(reserva.id); // WhatsApp al coordinador de la sede (no hace esperar al cliente)
   res.status(201).json({
     codigo: reserva.codigo, estado: reserva.estado, inicio: reserva.inicio, fin: reserva.fin,
     precio: reserva.precio, cancha: reserva.cancha, sede: reserva.sede,

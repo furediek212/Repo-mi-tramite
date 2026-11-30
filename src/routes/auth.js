@@ -29,7 +29,8 @@ r.get('/me', requiereLogin, wrap(async (req, res) => {
      LEFT JOIN sedes s ON s.id = u.sede_id WHERE u.id = $1 AND u.activo`, [req.user.id]
   );
   if (!rows[0]) throw new HttpError(401, 'Usuario inactivo');
-  res.json(rows[0]);
+  // indicativo del país para armar enlaces de WhatsApp al cliente desde el panel
+  res.json({ ...rows[0], whatsapp_pais: String(process.env.WHATSAPP_PAIS || '57').replace(/\D/g, '') });
 }));
 
 r.post('/password', requiereLogin, wrap(async (req, res) => {

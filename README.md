@@ -189,7 +189,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 - `db/schema.sql` esquema completo e idempotente (incluye las vistas BI). `db/init.js` lo aplica al arrancar.
 - `public/` interfaz web sin dependencias ni compilación.
 - Multi-sede: todas las tablas operativas llevan `sede_id`; el operador queda restringido a su sede en el servidor (no solo en la pantalla).
-- Seguridad: ver sección 8.
+- Seguridad: ver sección 9.
 
 ### API principal
 
@@ -205,7 +205,49 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 | GET | `/api/dashboard` | Admin, operador |
 | GET | `/api/bi/:dataset` | Admin o `BI_API_KEY` |
 
-## 8. Seguridad
+## 8. Aviso al coordinador por WhatsApp y confirmación manual
+
+**Cómo funciona**
+
+1. El cliente reserva en la web dejando su nombre y celular → la reserva queda **Pendiente**.
+2. Al **coordinador de esa sede** le llega al instante un WhatsApp con: sede, cliente, celular, cancha, fecha, horario, valor, código y un **enlace al panel**.
+3. El coordinador toca el enlace (o abre *Inicio → Por confirmar*) y desde su celular:
+   - **💬 WhatsApp**: abre el chat con el cliente con el mensaje de confirmación ya escrito; solo toca enviar.
+   - **📞 Llamar**: si prefiere llamar.
+   - **✅ Confirmar**: cuando el cliente responde, marca la reserva como confirmada.
+
+Las reservas que crea el personal en mostrador o por teléfono no generan aviso.
+
+**Configurar el celular de cada coordinador:** panel → *Sedes y usuarios* → *Editar* sede → **WhatsApp del coordinador**. Puedes poner varios separados por coma (ej. el coordinador y el dueño). Cada sede avisa a sus propios números.
+
+### Activar el envío automático (una sola vez)
+
+Se usa la **API oficial de WhatsApp de Meta** (WhatsApp Cloud API). El mensaje sale desde un número de tu negocio; necesitas un celular que **no** tenga instalada la app de WhatsApp ni WhatsApp Business (puede ser una SIM nueva solo para esto). Los coordinadores reciben el aviso en su WhatsApp normal.
+
+1. Crea la cuenta de tu negocio en [business.facebook.com](https://business.facebook.com).
+2. En [developers.facebook.com](https://developers.facebook.com) → **Mis apps → Crear app → tipo "Empresa"** → agrega el producto **WhatsApp**.
+3. En **WhatsApp → Configuración de la API**, agrega y verifica el número del negocio. Copia el **Identificador del número de teléfono** → `WHATSAPP_PHONE_ID`.
+4. En **Configuración del negocio → Usuarios del sistema**, crea un usuario del sistema (administrador), asígnale la app y genera un **token permanente** con permisos `whatsapp_business_messaging` y `whatsapp_business_management` → `WHATSAPP_TOKEN`.
+5. En **WhatsApp Manager → Plantillas de mensajes**, crea la plantilla **`nueva_reserva`**, categoría **Utilidad**, idioma **Español (es)**, con este cuerpo y espera la aprobación (minutos a 1 día):
+
+   ```
+   ⚽ Nueva reserva web en {{1}}
+   Cliente: {{2}}
+   Celular: {{3}}
+   Cancha: {{4}}
+   Fecha: {{5}}, {{6}}
+   Valor: {{7}}
+   Código: {{8}}
+   Confírmala en el panel: {{9}} después de hablar con el cliente.
+   ```
+
+6. Pon `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_ID` en las variables de entorno (Render → *Environment*) y reinicia. Si usas un dominio propio, pon también `APP_URL` (ej. `https://reservas.tucancha.com`) para que el enlace del mensaje apunte ahí.
+
+**Costo:** Meta cobra cada mensaje de plantilla según el país (unos pocos centavos de dólar por mensaje de utilidad en Latinoamérica; revisa la tarifa vigente de WhatsApp Business). Es **un mensaje por reserva web y por número configurado**. La tabla `whatsapp_envios` registra cada envío (y los errores) para que controles el gasto.
+
+**Sin configurar:** la plataforma funciona igual; el coordinador ve las reservas nuevas en *Inicio → Por confirmar*. En desarrollo, los avisos se escriben en la consola del servidor (modo prueba).
+
+## 9. Seguridad
 
 | Tema | Qué hace la plataforma |
 |---|---|
@@ -222,7 +264,7 @@ Empleados (admin/operador)   ──► /app         Panel (reservas, ventas, inv
 
 Recomendaciones de operación: usa contraseñas distintas por empleado (no compartidas), desactiva de inmediato a quien deje de trabajar contigo, rota `BI_API_KEY` si sospechas que se filtró y mantén los respaldos diarios.
 
-## 9. Respaldos
+## 10. Respaldos
 
 Con Docker:
 

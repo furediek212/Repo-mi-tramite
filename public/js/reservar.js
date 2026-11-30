@@ -87,7 +87,7 @@ $('#form').onsubmit = async (e) => {
     $('#flujo').classList.add('oculto'); $('#exito').classList.remove('oculto');
     $('#codigo').textContent = r.codigo;
     $('#detalleExito').innerHTML = `${esc(r.sede)} · ${esc(r.cancha)}<br>${fechaLarga(r.inicio)} de ${hora(r.inicio)} a ${hora(r.fin)} · ${dinero(r.precio)}<br>
-      Estado: ${estadoTag(r.estado)}${r.estado === 'pendiente' ? '<br><span class="suave">La sede confirmará tu reserva.</span>' : ''}`;
+      Estado: ${estadoTag(r.estado)}${r.estado === 'pendiente' ? '<br><span class="suave">El coordinador de la sede te escribirá por WhatsApp o te llamará al número que dejaste para confirmarla.</span>' : ''}`;
     window.scrollTo(0, 0);
   } catch (err) {
     aviso($('#msg'), err.message);

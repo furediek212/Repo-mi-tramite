@@ -24,18 +24,29 @@ r.get('/sedes', wrap(async (req, res) => {
   res.json(rows);
 }));
 
+// Celulares del coordinador que reciben por WhatsApp las reservas web de la sede.
+function avisosSede(v) {
+  const t = texto(v, 'WhatsApp del coordinador', { requerido: false, max: 200 });
+  if (!t) return null;
+  const nums = t.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+  if (nums.some((n) => n.replace(/\D/g, '').length < 7 || /[^\d+\s()-]/.test(n))) {
+    throw new HttpError(400, 'WhatsApp del coordinador: escribe celulares separados por coma, ej. 3001234567, 3109876543');
+  }
+  return nums.join(', ');
+}
+
 function datosSede(b) {
   return [texto(b.nombre, 'nombre', { max: 80 }), texto(b.direccion, 'dirección', { requerido: false }),
     texto(b.telefono, 'teléfono', { requerido: false, max: 30 }), entero(b.hora_apertura ?? 8, 'hora_apertura', { min: 0 }),
-    entero(b.hora_cierre ?? 23, 'hora_cierre', { min: 1 }), bool(b.activa)];
+    entero(b.hora_cierre ?? 23, 'hora_cierre', { min: 1 }), bool(b.activa), avisosSede(b.whatsapp_avisos)];
 }
 
 r.post('/sedes', requiereAdmin, wrap(async (req, res) => {
   try {
     const sede = await db.tx(async (c) => {
       const { rows } = await c.query(
-        `INSERT INTO sedes (nombre, direccion, telefono, hora_apertura, hora_cierre, activa)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, datosSede(req.body || {})
+        `INSERT INTO sedes (nombre, direccion, telefono, hora_apertura, hora_cierre, activa, whatsapp_avisos)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, datosSede(req.body || {})
       );
       // Al abrir una sede, se crea su inventario con todos los productos del catálogo en 0.
       await c.query(`INSERT INTO inventario (sede_id, producto_id) SELECT $1, id FROM productos ON CONFLICT DO NOTHING`, [rows[0].id]);
@@ -48,8 +59,8 @@ r.post('/sedes', requiereAdmin, wrap(async (req, res) => {
 r.put('/sedes/:id', requiereAdmin, wrap(async (req, res) => {
   try {
     const { rows } = await db.query(
-      `UPDATE sedes SET nombre=$1, direccion=$2, telefono=$3, hora_apertura=$4, hora_cierre=$5, activa=$6
-       WHERE id=$7 RETURNING *`, [...datosSede(req.body || {}), entero(req.params.id, 'id')]
+      `UPDATE sedes SET nombre=$1, direccion=$2, telefono=$3, hora_apertura=$4, hora_cierre=$5, activa=$6, whatsapp_avisos=$7
+       WHERE id=$8 RETURNING *`, [...datosSede(req.body || {}), entero(req.params.id, 'id')]
     );
     if (!rows[0]) throw new HttpError(404, 'Sede no encontrada');
     res.json(rows[0]);

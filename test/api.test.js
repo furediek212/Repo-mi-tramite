@@ -2,6 +2,8 @@
 // Requiere TEST_DATABASE_URL (por defecto postgres://postgres@localhost:5432/canchas_test). ¡Se borra todo!
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres@localhost:5432/canchas_test';
 process.env.BI_API_KEY = 'clave-bi-test';
+process.env.LIMITE_RESERVAS_15MIN = '1000'; // las pruebas hacen muchas reservas desde la misma IP
+process.env.APP_URL = 'https://canchas.ejemplo.com';
 process.env.ADMIN_EMAIL = 'admin@test.com';
 process.env.ADMIN_PASSWORD = 'admin12345';
 
@@ -253,4 +255,79 @@ test('seguridad: encabezados del navegador', async () => {
   assert.equal(apiRes.headers.get('cache-control'), 'no-store');
   const html = await (await fetch(base + '/reservar')).text();
   assert.doesNotMatch(html, /<script>|onclick=/, 'no debe haber scripts en línea (los bloquearía la CSP)');
+});
+
+// ------------------- Aviso por WhatsApp al coordinador de la sede -------------------
+const wa = require('../src/services/whatsapp');
+const pasadoManana = () => { const d = new Date(ahoraLocal().fecha + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 2); return d.toISOString().slice(0, 10); };
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const avisosDe = async (codigo) => (await pool.query(
+  `SELECT e.telefono, e.ok FROM whatsapp_envios e JOIN reservas r ON r.id = e.reserva_id WHERE r.codigo = $1 ORDER BY e.telefono`, [codigo])).rows;
+
+test('whatsapp: cada reserva web avisa a los coordinadores de su sede', async () => {
+  const sedes2 = (await api('GET', '/api/sedes', { token: admin })).data;
+  const norte = sedes2.find((x) => x.nombre === 'Sede Norte');
+  const mal = await api('PUT', `/api/sedes/${norte.id}`, { token: admin, body: { ...norte, whatsapp_avisos: 'llamar a Pedro' } });
+  assert.equal(mal.status, 400);
+  const ok = await api('PUT', `/api/sedes/${norte.id}`, { token: admin, body: { ...norte, whatsapp_avisos: '310 555 0001, +57 310 555 0002' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.whatsapp_avisos, '310 555 0001, +57 310 555 0002');
+  // el número del coordinador no se publica en la página de clientes
+  assert.doesNotMatch(JSON.stringify((await api('GET', '/api/public/sedes')).data), /5550001/);
+
+  const r = await api('POST', '/api/public/reservas', { body: { cancha_id: canchaNorte.id, fecha: pasadoManana(), hora: '18:00', duracion: 1, nombre: 'Laura Díaz', telefono: '3157778899', acepta_datos: true } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.estado, 'pendiente');
+  await esperar(300);
+  const env = await avisosDe(r.data.codigo);
+  assert.deepEqual(env.map((e) => e.telefono), ['+573105550002', '3105550001']);
+  assert.ok(env.every((e) => e.ok));
+
+  // la Sede Sur no tiene coordinador configurado: no se envía nada
+  const sur = await api('POST', '/api/public/reservas', { body: { cancha_id: canchaSur.id, fecha: pasadoManana(), hora: '18:00', duracion: 1, nombre: 'Sin aviso', telefono: '3157770000', acepta_datos: true } });
+  await esperar(300);
+  assert.equal((await avisosDe(sur.data.codigo)).length, 0);
+
+  // las reservas que crea el propio personal no generan aviso
+  const mostr = await api('POST', '/api/reservas', { token: opNorte, body: { cancha_id: canchaNorte.id, fecha: pasadoManana(), hora: '08:00', nombre: 'Mostrador', telefono: '3157771111' } });
+  await esperar(300);
+  assert.equal((await avisosDe(mostr.data.codigo)).length, 0);
+
+  // modo desactivado: no envía
+  process.env.WHATSAPP_MODO = 'desactivado';
+  try {
+    const d = await api('POST', '/api/public/reservas', { body: { cancha_id: canchaNorte.id, fecha: pasadoManana(), hora: '20:00', duracion: 1, nombre: 'Off', telefono: '3157772222', acepta_datos: true } });
+    await esperar(300);
+    assert.equal((await avisosDe(d.data.codigo)).length, 0);
+  } finally { delete process.env.WHATSAPP_MODO; }
+});
+
+test('whatsapp: el coordinador ve "por confirmar", abre el enlace y confirma', async () => {
+  const lista = (await api('GET', '/api/reservas/por-confirmar', { token: opNorte })).data;
+  const laura = lista.find((x) => x.cliente === 'Laura Díaz');
+  assert.ok(laura, 'la reserva web aparece en la lista por confirmar');
+  assert.ok(lista.every((x) => x.estado === 'pendiente' && x.sede === 'Sede Norte'));
+  // enlace del mensaje: /app?r=CODIGO
+  const porCodigo = await api('GET', `/api/reservas/codigo/${laura.codigo.toLowerCase()}`, { token: opNorte });
+  assert.equal(porCodigo.status, 200);
+  assert.equal(porCodigo.data.cliente_telefono, '3157778899');
+  const opSur = await login('operador.sur@canchas.local', 'operador1234');
+  assert.equal((await api('GET', `/api/reservas/codigo/${laura.codigo}`, { token: opSur })).status, 403);
+  assert.ok(!(await api('GET', '/api/reservas/por-confirmar', { token: opSur })).data.some((x) => x.codigo === laura.codigo));
+  await api('PATCH', `/api/reservas/${laura.id}`, { token: opNorte, body: { estado: 'confirmada' } });
+  const despues = (await api('GET', '/api/reservas/por-confirmar', { token: opNorte })).data;
+  assert.ok(!despues.some((x) => x.id === laura.id));
+});
+
+test('whatsapp: formato de números y configuración', () => {
+  assert.equal(wa.formatoInternacional('3001234567'), '573001234567');
+  assert.equal(wa.formatoInternacional('+34600111222'), '34600111222');
+  assert.deepEqual(wa.listaNumeros('300 123 4567; +57 310-000-0000, 12'), ['3001234567', '+573100000000']);
+  const env = { ...process.env };
+  try {
+    process.env.WHATSAPP_MODO = 'meta'; delete process.env.WHATSAPP_TOKEN;
+    assert.throws(() => wa.validarConfiguracion(), /WHATSAPP_TOKEN/);
+    delete process.env.WHATSAPP_MODO; process.env.NODE_ENV = 'production';
+    assert.equal(wa.modo(), 'desactivado');
+  } finally { process.env = env; }
 });
