@@ -9,3 +9,5 @@
 | [Publicar en las tiendas](PUBLICAR-EN-TIENDAS.md) | Administrador | Pasos, costos y requisitos de Google Play y App Store |
 
 Las capturas de `img/` se tomaron en una instalación de demostración (datos ficticios).
+
+**Versiones en PDF** (para imprimir o compartir): [Manual de usuario](pdf/Manual-de-usuario.pdf) · [Manual del administrador](pdf/Manual-del-administrador.pdf) · [Documento de arquitectura](pdf/Documento-de-arquitectura.pdf) · [Documentación completa](pdf/Documentacion-completa.pdf)
