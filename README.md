@@ -14,6 +14,13 @@ Plataforma web para administrar un negocio de canchas de **fútbol 5 y fútbol 8
 | Crecer a más sedes | Abrir una sede es un formulario: se crea con su inventario listo. No hay que instalar nada nuevo. |
 | Power BI | Vistas SQL listas (`bi.*`) + usuario de solo lectura, o URLs CSV/JSON con API key. |
 
+## 📚 Documentación
+
+- [Manual de usuario](docs/MANUAL-USUARIO.md): clientes, coordinadores y operadores
+- [Manual del administrador](docs/MANUAL-ADMINISTRADOR.md)
+- [Documento de arquitectura](docs/ARQUITECTURA.md)
+- [Auditoría de seguridad](docs/AUDITORIA-SEGURIDAD.md) · [Publicar en las tiendas](docs/PUBLICAR-EN-TIENDAS.md)
+
 ---
 
 ## 1. Instalación rápida (Docker – recomendado)

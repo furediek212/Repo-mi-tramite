@@ -368,7 +368,7 @@ async function pintarVentas(el) {
   const validas = ventas.filter((v) => !v.anulada);
   el.innerHTML = `<div class="tarjeta tabla-scroll"><h3>Ventas del ${fechaLarga(ui.fecha)} · ${validas.length} · ${dinero(validas.reduce((s, v) => s + v.total, 0))}</h3>
     <table><tr><th>#</th><th>Hora</th>${ui.sedeId ? '' : '<th>Sede</th>'}<th>Productos</th><th>Pago</th><th>Vendedor</th><th class="num">Total</th>${esAdmin() ? '<th></th>' : ''}</tr>
-    ${ventas.map((v) => `<tr style="${v.anulada ? 'text-decoration:line-through;color:#94a3b8' : ''}"><td>${v.id}</td><td>${fechaHora(v.creado_en).split(' ').pop()}</td>
+    ${ventas.map((v) => `<tr style="${v.anulada ? 'text-decoration:line-through;color:#94a3b8' : ''}"><td>${v.id}</td><td>${horaDe(v.creado_en)}</td>
       ${ui.sedeId ? '' : `<td>${esc(v.sede)}</td>`}<td>${v.items.map((i) => `${i.cantidad}× ${esc(i.producto)}`).join(', ')}</td><td>${esc(v.metodo_pago)}</td>
       <td>${esc(v.vendedor)}</td><td class="num">${dinero(v.total)}</td>
       ${esAdmin() ? `<td>${v.anulada ? 'Anulada' : `<button class="sec chico" data-anular="${v.id}">Anular</button>`}</td>` : ''}</tr>`).join('') || '<tr><td colspan="8" class="suave">Sin ventas.</td></tr>'}
@@ -400,7 +400,7 @@ VISTAS.inventario = async (cont) => {
     <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
     <div class="tarjeta tabla-scroll"><h3>Movimientos del ${fechaLarga(ui.fecha)}</h3>
     <table><tr><th>Hora</th>${varias ? '<th>Sede</th>' : ''}<th>Producto</th><th>Tipo</th><th class="num">Cantidad</th><th class="num">Stock final</th><th>Motivo</th><th>Usuario</th></tr>
-    ${movs.map((m) => `<tr><td>${fechaHora(m.creado_en).split(' ').pop()}</td>${varias ? `<td>${esc(m.sede)}</td>` : ''}<td>${esc(m.producto)}</td><td>${esc(m.tipo)}</td>
+    ${movs.map((m) => `<tr><td>${horaDe(m.creado_en)}</td>${varias ? `<td>${esc(m.sede)}</td>` : ''}<td>${esc(m.producto)}</td><td>${esc(m.tipo)}</td>
       <td class="num" style="color:${m.cantidad > 0 ? 'var(--verde)' : 'var(--rojo)'}">${m.cantidad > 0 ? '+' : ''}${m.cantidad}</td><td class="num">${m.stock_resultante}</td>
       <td>${esc(m.motivo || '')}</td><td>${esc(m.usuario)}</td></tr>`).join('') || '<tr><td colspan="8" class="suave">Sin movimientos.</td></tr>'}
     </table></div>`;
