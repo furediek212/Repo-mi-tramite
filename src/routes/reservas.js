@@ -5,6 +5,13 @@ const { sedeDe } = require('../auth');
 const { crearReserva, disponibilidad, registrarHistorial } = require('../services/reservas');
 
 const r = express.Router();
+const METODOS = ['efectivo', 'tarjeta', 'transferencia', 'otro'];
+const NOMBRE_METODO = { efectivo: 'efectivo', tarjeta: 'tarjeta', transferencia: 'transferencia', otro: 'otro medio' };
+const metodoPago = (v) => {
+  if (v === undefined || v === null || v === '') return 'efectivo';
+  if (!METODOS.includes(v)) throw new HttpError(400, `metodo_pago debe ser: ${METODOS.join(', ')}`);
+  return v;
+};
 const ESTADOS = ['pendiente', 'confirmada', 'completada', 'cancelada', 'no_asistio'];
 
 async function verificarAccesoCancha(req, canchaId) {
@@ -75,8 +82,9 @@ r.post('/', wrap(async (req, res) => {
     permitirPasado: req.user.rol === 'admin' && b.permitir_pasado === true,
   });
   if (b.pagado === true) {
-    await db.query('UPDATE reservas SET pagado = true WHERE id = $1', [reserva.id]);
-    await registrarHistorial(db, reserva.id, req.user.id, 'pago', 'Pagada al reservar');
+    const metodo = metodoPago(b.metodo_pago);
+    await db.query('UPDATE reservas SET pagado = true, pagado_en = now(), metodo_pago = $2 WHERE id = $1', [reserva.id, metodo]);
+    await registrarHistorial(db, reserva.id, req.user.id, 'pago', `Pagada al reservar (${NOMBRE_METODO[metodo]})`);
   }
   res.status(201).json({ ...reserva, pagado: b.pagado === true });
 }));
@@ -93,6 +101,7 @@ r.patch('/:id', wrap(async (req, res) => {
   if (b.estado !== undefined && !ESTADOS.includes(b.estado)) throw new HttpError(400, 'estado inválido');
   const estado = b.estado ?? null;
   const pagado = typeof b.pagado === 'boolean' ? b.pagado : null;
+  const metodo = pagado === true ? metodoPago(b.metodo_pago) : null;
   const cambiaNotas = b.notas !== undefined;
   const notas = cambiaNotas ? texto(b.notas, 'notas', { requerido: false, max: 500 }) : null;
   try {
@@ -100,13 +109,16 @@ r.patch('/:id', wrap(async (req, res) => {
     const fila = await db.tx(async (c) => {
       const { rows } = await c.query(
         `UPDATE reservas SET estado = COALESCE($1, estado), pagado = COALESCE($2, pagado),
-           notas = CASE WHEN $3::boolean THEN $4 ELSE notas END, actualizado_en = now()
+           notas = CASE WHEN $3::boolean THEN $4 ELSE notas END, actualizado_en = now(),
+           -- cobro: al marcar pagada se guarda cuándo y cómo; al desmarcar se borra
+           pagado_en = CASE WHEN $2 IS TRUE AND NOT pagado THEN now() WHEN $2 IS FALSE THEN NULL ELSE pagado_en END,
+           metodo_pago = CASE WHEN $2 IS TRUE THEN $6 WHEN $2 IS FALSE THEN NULL ELSE metodo_pago END
          WHERE id = $5 RETURNING *`,
-        [estado, pagado, cambiaNotas, notas, id]
+        [estado, pagado, cambiaNotas, notas, id, metodo]
       );
       // Historial: quién cambió qué
       if (estado && estado !== actual.estado) await registrarHistorial(c, id, req.user.id, 'estado', `${actual.estado} → ${estado}`);
-      if (pagado !== null && pagado !== actual.pagado) await registrarHistorial(c, id, req.user.id, 'pago', pagado ? 'Marcada como pagada' : 'Marcada como NO pagada');
+      if (pagado !== null && pagado !== actual.pagado) await registrarHistorial(c, id, req.user.id, 'pago', pagado ? `Cobrada (${NOMBRE_METODO[metodo]})` : 'Cobro anulado: marcada como NO pagada');
       if (cambiaNotas && notas !== actual.notas) await registrarHistorial(c, id, req.user.id, 'notas', notas || '(notas borradas)');
       return rows[0];
     });

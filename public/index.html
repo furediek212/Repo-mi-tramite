@@ -7,6 +7,7 @@
 <title>Canchas de fútbol 5 y 8 · Reserva en línea</title>
 <meta name="description" content="Canchas sintéticas de fútbol 5 y fútbol 8. Reserva en línea.">
 <link rel="stylesheet" href="/css/estilos.css">
+<script src="/js/tema.js"></script>
 <style>
   .nav { position: absolute; inset: 0 0 auto 0; z-index: 2; }
   .nav .contenedor { display: flex; align-items: center; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
@@ -15,7 +16,7 @@
   .nav a.link { color: #fff; text-decoration: none; font-weight: 600; opacity: .9; }
   .nav a.link:hover { opacity: 1; text-decoration: underline; }
   .hero { position: relative; min-height: 78vh; display: flex; align-items: center; color: #fff;
-    background: #14532d center / cover no-repeat; }
+    background: var(--marca-profundo, #14532d) center / cover no-repeat; }
   .hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.72), rgba(0,0,0,.25)); }
   .hero .contenedor { position: relative; padding-top: 90px; padding-bottom: 60px; }
   .hero h1 { font-size: clamp(32px, 6vw, 58px); max-width: 720px; margin-bottom: 14px; }
@@ -49,7 +50,7 @@
     background: var(--verde); color: #fff; font-weight: 800; font-size: 18px; align-items: center; justify-content: center; }
   .cta-final { background: var(--verde-osc); color: #fff; text-align: center; }
   .cta-final h2 { color: #fff; }
-  footer { background: #0f2e1a; color: #cbd5e1; padding: 28px 0; font-size: 14px; }
+  footer { background: var(--marca-profundo, #0f2e1a); color: #cbd5e1; padding: 28px 0; font-size: 14px; }
   footer a { color: #fff; }
   footer .contenedor { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
   .wa { position: fixed; right: 18px; bottom: 18px; width: 58px; height: 58px; border-radius: 50%; background: #25d366; color: #fff;
@@ -96,7 +97,7 @@
 </head>
 <body>
 <header class="nav"><div class="contenedor">
-  <a class="marca" href="/" id="marca">⚽</a><span class="espacio"></span>
+  <a class="marca" href="/"><span data-logo>⚽</span> <span data-nombre id="marca"></span></a><span class="espacio"></span>
   <a class="link" href="#sedes">Sedes</a><a class="link" href="#galeria">Fotos</a><a class="link" href="#servicios">Servicios</a>
   <a class="btn" href="/reservar">Reservar</a>
 </div></header>

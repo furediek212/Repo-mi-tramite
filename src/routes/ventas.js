@@ -73,6 +73,50 @@ r.get('/', wrap(async (req, res) => {
   res.json(rows);
 }));
 
+// Resumen de ingresos: productos + reservas de cancha cobradas, por método de pago, y reservas por cobrar.
+r.get('/resumen', wrap(async (req, res) => {
+  const sede = sedeDe(req, req.query.sede_id);
+  const desde = validarFecha(req.query.desde || ahoraLocal().fecha, 'desde');
+  const hasta = validarFecha(req.query.hasta || desde, 'hasta');
+  const [prod, canchas, cobradas, porCobrar] = await Promise.all([
+    db.query(`SELECT metodo_pago, count(*)::int AS n, COALESCE(sum(total), 0) AS total FROM ventas
+              WHERE NOT anulada AND creado_en >= $1::date AND creado_en < ($2::date + 1) AND ($3::int IS NULL OR sede_id = $3)
+              GROUP BY metodo_pago`, [desde, hasta, sede]),
+    db.query(`SELECT COALESCE(r.metodo_pago, 'otro') AS metodo_pago, count(*)::int AS n, COALESCE(sum(r.precio), 0) AS total
+              FROM reservas r JOIN canchas c ON c.id = r.cancha_id
+              WHERE r.pagado AND r.pagado_en >= $1::date AND r.pagado_en < ($2::date + 1) AND ($3::int IS NULL OR c.sede_id = $3)
+              GROUP BY 1`, [desde, hasta, sede]),
+    db.query(`SELECT r.id, r.codigo, r.inicio, r.fin, r.precio, r.pagado_en, r.metodo_pago, r.estado, c.nombre AS cancha, c.tipo AS tipo_cancha,
+                     s.nombre AS sede, cl.nombre AS cliente, cl.telefono AS cliente_telefono
+              FROM reservas r JOIN canchas c ON c.id = r.cancha_id JOIN sedes s ON s.id = c.sede_id JOIN clientes cl ON cl.id = r.cliente_id
+              WHERE r.pagado AND r.pagado_en >= $1::date AND r.pagado_en < ($2::date + 1) AND ($3::int IS NULL OR c.sede_id = $3)
+              ORDER BY r.pagado_en DESC LIMIT 500`, [desde, hasta, sede]),
+    db.query(`SELECT r.id, r.codigo, r.inicio, r.fin, r.precio, r.estado, r.origen, c.nombre AS cancha, c.tipo AS tipo_cancha,
+                     s.nombre AS sede, cl.nombre AS cliente, cl.telefono AS cliente_telefono
+              FROM reservas r JOIN canchas c ON c.id = r.cancha_id JOIN sedes s ON s.id = c.sede_id JOIN clientes cl ON cl.id = r.cliente_id
+              WHERE NOT r.pagado AND r.estado IN ('pendiente','confirmada','completada')
+                AND r.inicio >= $1::date AND r.inicio < ($2::date + 1) AND ($3::int IS NULL OR c.sede_id = $3)
+              ORDER BY r.inicio LIMIT 500`, [desde, hasta, sede]),
+  ]);
+  const metodos = {};
+  const sumar = (filas, campo) => filas.forEach((f) => {
+    metodos[f.metodo_pago] = metodos[f.metodo_pago] || { metodo_pago: f.metodo_pago, productos: 0, canchas: 0, total: 0 };
+    metodos[f.metodo_pago][campo] += Number(f.total); metodos[f.metodo_pago].total += Number(f.total);
+  });
+  sumar(prod.rows, 'productos'); sumar(canchas.rows, 'canchas');
+  const tot = (filas) => filas.reduce((a, f) => ({ n: a.n + f.n, total: a.total + Number(f.total) }), { n: 0, total: 0 });
+  const p = tot(prod.rows); const c = tot(canchas.rows);
+  res.json({
+    desde, hasta,
+    productos: { ventas: p.n, total: p.total },
+    canchas: { reservas: c.n, total: c.total },
+    total: p.total + c.total,
+    por_metodo: Object.values(metodos).sort((a, b) => b.total - a.total),
+    reservas_cobradas: cobradas.rows,
+    reservas_por_cobrar: porCobrar.rows,
+  });
+}));
+
 // Anular venta (solo admin): devuelve el stock.
 r.post('/:id/anular', requiereAdmin, wrap(async (req, res) => {
   const id = entero(req.params.id, 'id');

@@ -15,7 +15,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",                 // solo nuestros archivos .js: bloquea código inyectado
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https:",
+  "img-src 'self' data: blob: https:",
   "connect-src 'self'",
   "font-src 'self'",
   "object-src 'none'",
@@ -37,7 +37,11 @@ app.use((req, res, next) => {
 });
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+const contenido = require('./routes/contenido');
 app.use('/api/public', require('./routes/publico'));
+app.use('/api/public', contenido.publico);
+app.use('/media', contenido.media);
+app.use('/api/contenido', contenido.admin);
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/bi', require('./routes/bi'));
 

@@ -15,6 +15,7 @@ const DATASETS = {
   movimientos: ['bi.movimientos_inventario', 'fecha'],
   canchas: ['bi.canchas', null],
   historial: ['bi.reservas_historial', 'fecha'],
+  ingresos: ['bi.ingresos', 'fecha'],
 };
 
 async function autorizar(req, _res, next) {

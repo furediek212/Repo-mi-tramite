@@ -26,9 +26,10 @@ function elegirSede(id) {
 function pintarCanchas() {
   const lista = st.sede.canchas.filter((c) => !st.tipo || c.tipo === st.tipo);
   $('#canchas').innerHTML = lista.length ? lista.map((c) =>
-    `<button class="opcion ${st.cancha?.id === c.id ? 'sel' : ''}" data-id="${c.id}">${esc(c.nombre)} · ${c.tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'} · ${dinero(c.precio_hora)}/h</button>`
+    `<button class="opcion ${st.cancha?.id === c.id ? 'sel' : ''}" data-id="${c.id}">${esc(c.nombre)} · ${c.tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'} · ${c.con_franjas ? 'desde ' : ''}${dinero(c.precio_desde ?? c.precio_hora)}/h</button>`
   ).join('') : '<p class="suave">No hay canchas de este tipo en la sede.</p>';
   if (!lista.find((c) => c.id === st.cancha?.id)) st.cancha = null;
+  pintarFotos();
   cargarSlots();
 }
 
@@ -45,12 +46,26 @@ function libre(hora) {
   const i = st.bloques.findIndex((b) => b.hora === hora);
   const n = st.duracion * 2;
   if (i < 0 || i + n > st.bloques.length) return false;
-  return st.bloques.slice(i, i + n).every((b) => !b.ocupado && !b.pasado);
+  return st.bloques.slice(i, i + n).every((b) => !b.ocupado && !b.pasado && !b.cerrado);
+}
+/** Total de la reserva: cada media hora se cobra al precio de su franja */
+function totalReserva() {
+  const i = st.bloques.findIndex((b) => b.hora === st.hora);
+  if (i < 0) return 0;
+  return st.bloques.slice(i, i + st.duracion * 2).reduce((s, b) => s + (b.precio_hora || 0) / 2, 0);
+}
+function pintarFotos() {
+  const fotos = st.cancha?.fotos || [];
+  $('#fotosCancha').innerHTML = fotos.map((u) => `<img src="${esc(u)}" alt="Foto de ${esc(st.cancha.nombre)}" loading="lazy">`).join('');
 }
 
 function pintarSlots() {
-  const html = st.bloques.map((b) =>
-    `<button class="slot ${st.hora === b.hora ? 'sel' : ''}" data-h="${b.hora}" ${libre(b.hora) ? '' : 'disabled'}>${b.hora}</button>`).join('');
+  const visibles = st.bloques.filter((b) => !b.cerrado); // fuera de las franjas: la sede no atiende ese tipo de cancha
+  const precios = [...new Set(visibles.map((b) => b.precio_hora))];
+  const variosPrecios = precios.length > 1;
+  const html = visibles.map((b) =>
+    `<button class="slot ${st.hora === b.hora ? 'sel' : ''}" data-h="${b.hora}" ${libre(b.hora) ? '' : 'disabled'}>${b.hora}${variosPrecios ? `<small>${dinero(b.precio_hora / 1000)}k</small>` : ''}</button>`).join('');
+  $('#leyendaPrecios').textContent = variosPrecios ? 'El precio por hora cambia según la franja horaria (valor bajo cada hora, en miles).' : (precios.length ? `Precio: ${dinero(precios[0])} por hora.` : '');
   $('#slots').innerHTML = html || '<p class="suave">Sin horarios.</p>';
   if (!st.bloques.some((b) => libre(b.hora))) $('#slots').insertAdjacentHTML('beforeend', '<p class="suave" style="grid-column:1/-1">No quedan horarios libres este día. Prueba otra fecha o cancha.</p>');
 }
@@ -59,7 +74,7 @@ function actualizarResumen() {
   const ok = st.cancha && st.hora;
   $('#btnReservar').disabled = !ok;
   $('#resumen').innerHTML = ok
-    ? `<b>${esc(st.sede.nombre)}</b> · ${esc(st.cancha.nombre)} (${st.cancha.tipo}) · ${fechaLarga(st.fecha)} · ${st.hora} · ${st.duracion} h · <b>Total ${dinero(st.cancha.precio_hora * st.duracion)}</b>`
+    ? `<b>${esc(st.sede.nombre)}</b> · ${esc(st.cancha.nombre)} (${st.cancha.tipo}) · ${fechaLarga(st.fecha)} · ${st.hora} · ${st.duracion} h · <b>Total ${dinero(totalReserva())}</b>`
     : 'Selecciona una cancha y una hora.';
 }
 

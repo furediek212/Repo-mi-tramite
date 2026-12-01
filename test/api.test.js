@@ -237,7 +237,7 @@ test('seguridad: historial de cambios de la reserva', async () => {
   const textos = h.map((x) => `${x.usuario}: ${x.detalle}`);
   assert.ok(textos.some((t) => t.startsWith('Cliente (web): web')), textos.join(' | '));
   assert.ok(textos.some((t) => t.includes('Operador Sede Norte: pendiente → confirmada')), textos.join(' | '));
-  assert.ok(textos.some((t) => t.includes('Marcada como pagada')));
+  assert.ok(textos.some((t) => t.includes('Cobrada (efectivo)')), textos.join(' | '));
   assert.ok(textos.some((t) => t.includes('cancelada (por el cliente desde la web)')));
   const sur = lista[0] && (await api('GET', '/api/canchas', { token: admin })).data.find((c) => c.sede === 'Sede Sur');
   const rs = (await api('POST', '/api/reservas', { token: admin, body: { cancha_id: sur.id, fecha: manana, hora: '12:00', nombre: 'Z', telefono: '3004445555' } })).data;
@@ -367,4 +367,128 @@ test('pentest: límites de abuso en reservas, ventas y login', async () => {
   let ultimo;
   for (let i = 0; i < 11; i++) ultimo = await api('POST', '/api/auth/login', { body: { email: 'operador.sur@canchas.local', password: 'mala' + i } });
   assert.equal(ultimo.status, 429);
+});
+
+// ------------------- v1.3: tarifas por franja, contenido y cobro de reservas -------------------
+const proximo = (diaIsoBuscado) => { // próxima fecha (desde pasado mañana) que cae en ese día ISO
+  const d = new Date(ahoraLocal().fecha + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 2);
+  while (((d.getUTCDay() + 6) % 7) + 1 !== diaIsoBuscado) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+test('tarifas: precios por día y franja, horarios cerrados y validaciones', async () => {
+  const sur = canchaSur; // Fútbol 5, precio base 90.000
+  const base = { sede_id: sur.sede_id, tipo: 'F5' };
+  assert.equal((await api('POST', '/api/tarifas', { token: opNorte, body: { ...base, dias: [1], desde: '08:00', hasta: '10:00', precio_hora: 1 } })).status, 403);
+  let r = await api('POST', '/api/tarifas', { token: admin, body: { ...base, nombre: 'Valle', dias: [1, 2, 3, 4, 5], desde: '08:00', hasta: '17:00', precio_hora: 70000 } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.dias_texto, 'Lun–Vie');
+  assert.equal((await api('POST', '/api/tarifas', { token: admin, body: { ...base, nombre: 'Pico', dias: [1, 2, 3, 4, 5], desde: '17:00', hasta: '23:00', precio_hora: 110000 } })).status, 201);
+  assert.equal((await api('POST', '/api/tarifas', { token: admin, body: { ...base, nombre: 'Finde', dias: [6, 7], desde: '09:00', hasta: '21:00', precio_hora: 120000 } })).status, 201);
+  // cruce con una franja existente
+  r = await api('POST', '/api/tarifas', { token: admin, body: { ...base, dias: [5, 6], desde: '16:00', hasta: '18:00', precio_hora: 1 } });
+  assert.equal(r.status, 409); assert.match(r.data.error, /Se cruza/);
+  // fuera del horario general de la sede (8 a 23)
+  assert.equal((await api('POST', '/api/tarifas', { token: admin, body: { ...base, tipo: 'F8', dias: [1], desde: '06:00', hasta: '09:00', precio_hora: 1 } })).status, 400);
+  assert.equal((await api('POST', '/api/tarifas', { token: admin, body: { ...base, dias: [1], desde: '08:15', hasta: '09:00', precio_hora: 1 } })).status, 400);
+
+  const lunes = proximo(1); const sabado = proximo(6);
+  // disponibilidad: precio por bloque y cerrado fuera de franja (sábado antes de las 9)
+  const dl = (await api('GET', `/api/public/disponibilidad?cancha_id=${sur.id}&fecha=${lunes}`)).data;
+  assert.equal(dl.bloques.find((b) => b.hora === '16:30').precio_hora, 70000);
+  assert.equal(dl.bloques.find((b) => b.hora === '17:00').precio_hora, 110000);
+  const ds = (await api('GET', `/api/public/disponibilidad?cancha_id=${sur.id}&fecha=${sabado}`)).data;
+  assert.equal(ds.bloques.find((b) => b.hora === '08:30').cerrado, true);
+  assert.equal(ds.bloques.find((b) => b.hora === '21:00').cerrado, true);
+  // reserva que cruza la franja: 16:00–18:00 = 1h a 70.000 + 1h a 110.000
+  r = await api('POST', '/api/reservas', { token: admin, body: { cancha_id: sur.id, fecha: lunes, hora: '16:00', duracion: 2, nombre: 'Cruce de franja', telefono: '3207770001' } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.precio, 180000);
+  r = await api('POST', '/api/reservas', { token: admin, body: { cancha_id: sur.id, fecha: sabado, hora: '10:00', duracion: 1.5, nombre: 'Fin de semana', telefono: '3207770002' } });
+  assert.equal(r.data.precio, 180000);
+  // fuera de franja: sábado 8:00 no se puede
+  r = await api('POST', '/api/public/reservas', { body: { cancha_id: sur.id, fecha: sabado, hora: '08:00', duracion: 1, nombre: 'Temprano', telefono: '3207770003', acepta_datos: true } });
+  assert.equal(r.status, 400); assert.match(r.data.error, /franjas/);
+  // F8 de la misma sede no tiene franjas: sigue con precio base y horario general
+  const f8 = (await api('GET', '/api/canchas', { token: admin })).data.find((c) => c.sede === 'Sede Sur' && c.tipo === 'F8');
+  r = await api('POST', '/api/reservas', { token: admin, body: { cancha_id: f8.id, fecha: sabado, hora: '08:00', duracion: 1, nombre: 'Base', telefono: '3207770004' } });
+  assert.equal(r.data.precio, 160000);
+  // la página pública muestra el precio "desde"
+  const pub = (await api('GET', '/api/public/sedes')).data.sedes.find((s) => s.nombre === 'Sede Sur');
+  const c5 = pub.canchas.find((c) => c.id === sur.id);
+  assert.equal(c5.precio_desde, 70000); assert.equal(c5.con_franjas, true);
+  // editar y eliminar
+  const lista = (await api('GET', `/api/tarifas?sede_id=${sur.sede_id}`, { token: opNorte })).status;
+  assert.equal(lista, 403, 'el operador de otra sede no ve las tarifas de esta');
+  const t = (await api('GET', `/api/tarifas?sede_id=${sur.sede_id}`, { token: admin })).data.find((x) => x.nombre === 'Finde');
+  assert.equal((await api('PUT', `/api/tarifas/${t.id}`, { token: admin, body: { ...base, nombre: 'Finde', dias: [6, 7], desde: '08:00', hasta: '22:00', precio_hora: 125000 } })).status, 200);
+  assert.equal((await api('DELETE', `/api/tarifas/${t.id}`, { token: admin })).status, 200);
+});
+
+test('contenido: marca, color, imágenes y permisos', async () => {
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+  const subir = (tipo, cuerpo, mime, token = admin, extra = '') => fetch(`${base}/api/contenido/imagenes?tipo=${tipo}${extra}`, {
+    method: 'POST', headers: { 'content-type': mime, authorization: `Bearer ${token}` }, body: cuerpo });
+  assert.equal((await api('GET', '/api/contenido', { token: opNorte })).status, 403);
+  assert.equal((await subir('logo', PNG, 'image/png', opNorte)).status, 403);
+  // color muy claro: rechazado (el texto blanco no se leería)
+  const cuerpo = { nombre: 'Golazo FC', eslogan: 'Tu cancha', color: '#ffee88', whatsapp: '+57 300 111 2222', instagram: '@golazo', servicios: [{ icono: '💡', titulo: 'Luz LED', texto: 'De noche' }], responsable_datos: { razon_social: 'Golazo SAS', nit: '900.1' } };
+  assert.equal((await api('PUT', '/api/contenido', { token: admin, body: cuerpo })).status, 400);
+  assert.equal((await api('PUT', '/api/contenido', { token: admin, body: { ...cuerpo, color: 'rojo' } })).status, 400);
+  assert.equal((await api('PUT', '/api/contenido', { token: admin, body: { ...cuerpo, color: '#1D4ED8' } })).status, 200);
+  // imágenes: SVG y archivos falsos rechazados; PNG real aceptado
+  assert.equal((await subir('logo', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/png')).status, 400);
+  assert.equal((await subir('logo', Buffer.from('<svg/>'), 'image/svg+xml')).status, 400);
+  let res = await subir('logo', PNG, 'image/png'); assert.equal(res.status, 201);
+  const logo = await res.json();
+  res = await subir('logo', PNG, 'image/png'); const logo2 = await res.json();
+  assert.equal((await fetch(`${base}/media/${logo.id}`)).status, 404, 'el logo anterior se reemplaza');
+  res = await subir('cancha', PNG, 'image/png', admin, `&cancha_id=${canchaNorte.id}`); assert.equal(res.status, 201);
+  assert.equal((await subir('cancha', PNG, 'image/png', admin, '&cancha_id=999999')).status, 404);
+  const media = await fetch(`${base}/media/${logo2.id}`);
+  assert.equal(media.headers.get('content-type'), 'image/png');
+  assert.match(media.headers.get('cache-control'), /immutable/);
+  // lo público refleja la configuración
+  const pub = (await api('GET', '/api/public/contenido')).data;
+  assert.equal(pub.nombre, 'Golazo FC'); assert.equal(pub.color, '#1d4ed8'); assert.equal(pub.whatsapp, '573001112222');
+  assert.equal(pub.instagram, 'golazo'); assert.equal(pub.logo_url, `/media/${logo2.id}`);
+  assert.equal(pub.responsable_datos.razon_social, 'Golazo SAS');
+  assert.ok(pub.galeria.length >= 1 && pub.galeria[0].foto.startsWith('/media/'), 'sin galería propia se usan las fotos de las canchas');
+  const sedes = (await api('GET', '/api/public/sedes')).data.sedes;
+  assert.equal(sedes.find((s) => s.nombre === 'Sede Norte').canchas.find((c) => c.id === canchaNorte.id).fotos.length, 1);
+  assert.equal((await api('DELETE', `/api/contenido/imagenes/${logo2.id}`, { token: admin })).status, 200);
+  assert.equal((await api('GET', '/api/public/contenido')).data.logo_url, null);
+});
+
+test('ventas: cobro de reservas con método de pago y caja unificada', async () => {
+  const fecha = ahoraLocal().fecha;
+  const hoy = (await api('GET', `/api/ventas/resumen?desde=${fecha}`, { token: opNorte })).data;
+  const antes = hoy.canchas.total;
+  // una reserva de Norte para cobrar
+  const rv = (await api('GET', `/api/reservas?fecha=${manana}`, { token: opNorte })).data.find((x) => !x.pagado && x.estado !== 'cancelada');
+  assert.equal((await api('PATCH', `/api/reservas/${rv.id}`, { token: opNorte, body: { pagado: true, metodo_pago: 'bitcoin' } })).status, 400);
+  const p = await api('PATCH', `/api/reservas/${rv.id}`, { token: opNorte, body: { pagado: true, metodo_pago: 'transferencia' } });
+  assert.equal(p.status, 200); assert.equal(p.data.metodo_pago, 'transferencia'); assert.ok(p.data.pagado_en);
+  const r2 = (await api('GET', `/api/ventas/resumen?desde=${fecha}`, { token: opNorte })).data;
+  assert.equal(r2.canchas.total, antes + rv.precio);
+  assert.ok(r2.reservas_cobradas.some((x) => x.id === rv.id));
+  assert.ok(r2.por_metodo.find((m) => m.metodo_pago === 'transferencia').canchas >= rv.precio);
+  assert.equal(r2.total, r2.productos.total + r2.canchas.total);
+  // aislamiento: el operador no ve la caja de otra sede
+  assert.equal((await api('GET', `/api/ventas/resumen?desde=${fecha}&sede_id=${canchaSur.sede_id}`, { token: opNorte })).status, 403);
+  // por cobrar (día del partido)
+  const pc = (await api('GET', `/api/ventas/resumen?desde=${manana}`, { token: opNorte })).data;
+  assert.ok(!pc.reservas_por_cobrar.some((x) => x.id === rv.id));
+  // anular el cobro lo saca de la caja
+  await api('PATCH', `/api/reservas/${rv.id}`, { token: opNorte, body: { pagado: false } });
+  const r3 = (await api('GET', `/api/ventas/resumen?desde=${fecha}`, { token: opNorte })).data;
+  assert.equal(r3.canchas.total, antes);
+  // BI: ingresos unificados
+  await api('PATCH', `/api/reservas/${rv.id}`, { token: opNorte, body: { pagado: true, metodo_pago: 'efectivo' } });
+  assert.equal((await api('POST', '/api/ventas', { token: opNorte, body: { metodo_pago: 'tarjeta', items: [{ producto_id: 3, cantidad: 1 }] } })).status, 201);
+  const r4 = (await api('GET', `/api/ventas/resumen?desde=${fecha}`, { token: opNorte })).data;
+  assert.ok(r4.productos.total > 0 && r4.total === r4.productos.total + r4.canchas.total);
+  const bi = await api('GET', `/api/bi/ingresos?desde=${fecha}`, { token: admin });
+  assert.equal(bi.status, 200);
+  assert.ok(bi.data.some((x) => x.concepto === 'cancha') && bi.data.some((x) => x.concepto === 'producto'));
 });

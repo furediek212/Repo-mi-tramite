@@ -6,10 +6,11 @@
 <link rel="icon" href="/img/icono.svg"><link rel="apple-touch-icon" href="/img/icono.svg"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Reserva tu cancha</title>
 <link rel="stylesheet" href="/css/estilos.css">
+<script src="/js/tema.js"></script>
 </head>
 <body>
 <header class="cabecera"><div class="contenedor">
-  <h1><a href="/" style="color:#fff;text-decoration:none">⚽</a> Reserva tu cancha</h1><span class="espacio"></span>
+  <h1><a href="/" style="color:#fff;text-decoration:none" data-logo>⚽</a> Reserva tu cancha</h1><span class="espacio"></span>
   <button class="sec chico" id="btnMiReserva">Mi reserva</button>
 </div></header>
 
@@ -27,6 +28,7 @@
     <p class="suave" id="infoSede"></p>
     <label style="margin-top:8px">Cancha</label>
     <div class="opciones" id="canchas"></div>
+    <div class="fotos-cancha" id="fotosCancha"></div>
   </section>
 
   <section class="tarjeta paso">
@@ -37,6 +39,7 @@
     </div>
     <p class="suave" id="tituloDia" style="margin-top:12px"></p>
     <div class="slots" id="slots"></div>
+    <p class="suave" id="leyendaPrecios" style="margin-top:10px;font-size:13px"></p>
   </section>
 
   <section class="tarjeta paso">

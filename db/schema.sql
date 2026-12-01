@@ -79,6 +79,9 @@ DO $$ BEGIN
     WHERE (estado NOT IN ('cancelada','no_asistio'));
 EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
 CREATE INDEX IF NOT EXISTS reservas_inicio_idx ON reservas (inicio);
+-- Cobro de la cancha (v1.3): se declaran aquí porque la vista bi.reservas las usa
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS pagado_en TIMESTAMPTZ;
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS metodo_pago TEXT;
 
 -- ---------- Catálogo de productos (global para todas las sedes) ----------
 CREATE TABLE IF NOT EXISTS productos (
@@ -155,7 +158,7 @@ SELECT r.id AS reserva_id, r.codigo, s.id AS sede_id, s.nombre AS sede,
        ROUND(EXTRACT(EPOCH FROM (r.fin - r.inicio)) / 3600.0, 2) AS horas,
        r.estado, r.precio, r.pagado, r.origen,
        cl.id AS cliente_id, cl.nombre AS cliente, cl.telefono AS cliente_telefono,
-       u.nombre AS creado_por, r.creado_en
+       u.nombre AS creado_por, r.creado_en, r.pagado_en, r.metodo_pago AS metodo_pago_cancha
 FROM reservas r
 JOIN canchas c ON c.id = r.cancha_id
 JOIN sedes s ON s.id = c.sede_id
@@ -244,3 +247,69 @@ CREATE TABLE IF NOT EXISTS whatsapp_envios (
   creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS whatsapp_envios_fecha_idx ON whatsapp_envios (creado_en);
+
+-- =====================================================================
+-- v1.3: Contenido (marca e imágenes), tarifas por franja y cobro de reservas
+-- =====================================================================
+-- Configuración editable desde el panel (nombre, color, textos de la página, datos legales...)
+CREATE TABLE IF NOT EXISTS configuracion (
+  clave           TEXT PRIMARY KEY,
+  valor           JSONB NOT NULL,
+  actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado_por INT REFERENCES usuarios(id)
+);
+
+-- Imágenes guardadas en la base (sobreviven a reinicios del servidor y entran en los respaldos)
+CREATE TABLE IF NOT EXISTS imagenes (
+  id          SERIAL PRIMARY KEY,
+  tipo        TEXT NOT NULL CHECK (tipo IN ('logo','portada','galeria','cancha')),
+  cancha_id   INT REFERENCES canchas(id) ON DELETE CASCADE,
+  titulo      TEXT,
+  orden       INT NOT NULL DEFAULT 0,
+  mime        TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  datos       BYTEA NOT NULL,
+  bytes       INT NOT NULL,
+  creado_por  INT REFERENCES usuarios(id),
+  creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (tipo <> 'cancha' OR cancha_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS imagenes_tipo_idx ON imagenes (tipo, cancha_id, orden);
+
+-- Tarifas por franja: precio por hora según sede, tipo de cancha, días de la semana y horario.
+-- dias: 1=lunes ... 7=domingo (ISO). Minutos desde las 00:00 (inicio incluido, fin excluido).
+-- Si una sede tiene franjas para un tipo de cancha, SOLO se puede reservar dentro de ellas.
+CREATE TABLE IF NOT EXISTS tarifas (
+  id           SERIAL PRIMARY KEY,
+  sede_id      INT NOT NULL REFERENCES sedes(id) ON DELETE CASCADE,
+  tipo         TEXT NOT NULL CHECK (tipo IN ('F5','F8')),
+  nombre       TEXT,
+  dias         SMALLINT[] NOT NULL CHECK (array_length(dias, 1) > 0 AND dias <@ ARRAY[1,2,3,4,5,6,7]::smallint[]),
+  min_inicio   SMALLINT NOT NULL CHECK (min_inicio BETWEEN 0 AND 1410 AND min_inicio % 30 = 0),
+  min_fin      SMALLINT NOT NULL CHECK (min_fin BETWEEN 30 AND 1440 AND min_fin % 30 = 0),
+  precio_hora  NUMERIC(12,2) NOT NULL CHECK (precio_hora >= 0),
+  creado_en    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (min_fin > min_inicio)
+);
+CREATE INDEX IF NOT EXISTS tarifas_sede_idx ON tarifas (sede_id, tipo);
+
+-- Cobro de la reserva: cuándo y cómo se pagó la cancha (para el cuadre de caja)
+DO $$ BEGIN
+  ALTER TABLE reservas ADD CONSTRAINT reservas_metodo_pago_check
+    CHECK (metodo_pago IS NULL OR metodo_pago IN ('efectivo','tarjeta','transferencia','otro'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- Reservas ya marcadas como pagadas antes de esta versión: se toma la última actualización como fecha de pago
+UPDATE reservas SET pagado_en = actualizado_en WHERE pagado AND pagado_en IS NULL;
+CREATE INDEX IF NOT EXISTS reservas_pagado_en_idx ON reservas (pagado_en);
+
+-- BI: ingresos unificados (productos + canchas) para cuadre de caja y reportes
+CREATE OR REPLACE VIEW bi.ingresos AS
+SELECT v.creado_en AS fecha_hora, v.creado_en::date AS fecha, s.id AS sede_id, s.nombre AS sede,
+       'producto'::text AS concepto, 'Venta #' || v.id AS referencia, v.total AS monto, v.metodo_pago,
+       u.nombre AS usuario
+FROM ventas v JOIN sedes s ON s.id = v.sede_id JOIN usuarios u ON u.id = v.usuario_id
+WHERE NOT v.anulada
+UNION ALL
+SELECT r.pagado_en, r.pagado_en::date, s.id, s.nombre, 'cancha', 'Reserva ' || r.codigo || ' · ' || c.nombre,
+       r.precio, COALESCE(r.metodo_pago, 'otro'), NULL
+FROM reservas r JOIN canchas c ON c.id = r.cancha_id JOIN sedes s ON s.id = c.sede_id
+WHERE r.pagado AND r.pagado_en IS NOT NULL;

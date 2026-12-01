@@ -6,10 +6,11 @@
 <link rel="icon" href="/img/icono.svg"><link rel="apple-touch-icon" href="/img/icono.svg"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Canchas Control · Panel</title>
 <link rel="stylesheet" href="/css/estilos.css">
+<script src="/js/tema.js"></script>
 </head>
 <body>
 <div id="vistaLogin" class="login tarjeta oculto">
-  <h2>⚽ Canchas Control</h2>
+  <h2><span data-logo>⚽</span> <span data-nombre>Canchas Control</span></h2>
   <p class="suave">Ingreso de empleados</p>
   <form id="formLogin">
     <label for="lEmail">Email</label><input id="lEmail" type="email" required autocomplete="username">
@@ -21,7 +22,7 @@
 
 <div id="vistaApp" class="oculto">
   <header class="cabecera"><div class="contenedor">
-    <h1>⚽<span class="solo-escritorio"> Canchas Control</span></h1>
+    <h1><span data-logo>⚽</span><span class="solo-escritorio"> <span data-nombre>Canchas Control</span></span></h1>
     <select id="selSede" aria-label="Sede"></select>
     <span class="espacio"></span>
     <span id="usuarioInfo" class="solo-escritorio"></span>
@@ -35,6 +36,7 @@
     <button data-v="inventario"><span class="barra-tabs-ic">📦</span>Inventario</button>
     <button data-v="catalogo" class="solo-admin solo-escritorio">Productos</button>
     <button data-v="config" class="solo-admin solo-escritorio">Sedes y usuarios</button>
+    <button data-v="contenido" class="solo-admin solo-escritorio">Contenido</button>
     <button data-v="bi" class="solo-admin solo-escritorio">Reportes / BI</button>
     <button data-mas="1" class="solo-movil"><span class="barra-tabs-ic">☰</span>Más</button>
   </nav>

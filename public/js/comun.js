@@ -7,6 +7,11 @@ const fechaLarga = (f) => new Date(f.slice(0, 10) + 'T12:00:00').toLocaleDateStr
 const horaDe = (iso) => new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
 const sumarDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const METODOS_PAGO = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia / Nequi / Daviplata'], ['otro', 'Otro']];
+const nombreMetodo = (m) => (METODOS_PAGO.find(([k]) => k === m) || [m, m || '—'])[1];
+const DIAS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [7, 'D', 'Domingo']];
+const diaIso = (fecha) => { const d = new Date(fecha + 'T12:00:00Z').getUTCDay(); return d === 0 ? 7 : d; };
+const aMinutos = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
 const ESTADOS = { pendiente: 'Pendiente', confirmada: 'Confirmada', completada: 'Completada', cancelada: 'Cancelada', no_asistio: 'No asistió' };
 const estadoTag = (e) => `<span class="etiqueta e-${esc(e)}">${ESTADOS[e] || esc(e)}</span>`;
 

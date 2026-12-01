@@ -91,7 +91,7 @@ $('#selSede').onchange = (e) => { ui.sedeId = e.target.value ? Number(e.target.v
 $('#tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.mas) menuMas(); else ir(b.dataset.v); };
 function menuMas() {
   const op = [];
-  if (esAdmin()) op.push(['catalogo', '🏷️ Productos'], ['config', '🏟️ Sedes, canchas y usuarios'], ['bi', '📊 Reportes / Power BI']);
+  if (esAdmin()) op.push(['catalogo', '🏷️ Productos'], ['config', '🏟️ Sedes, tarifas y usuarios'], ['contenido', '🎨 Contenido (logo, color, fotos)'], ['bi', '📊 Reportes / Power BI']);
   abrirModal(`<h2>${esc(sesion.usuario.nombre)}</h2><p class="suave">${esAdmin() ? 'Administrador' : 'Operador · ' + esc(sesion.usuario.sede || '')}</p>
     <div style="display:flex;flex-direction:column;gap:8px">
       ${op.map(([v, t]) => `<button class="sec" data-ir="${v}" style="justify-content:flex-start">${t}</button>`).join('')}
@@ -105,9 +105,9 @@ function menuMas() {
 }
 
 function ir(v) {
-  if (!VISTAS[v] || (['catalogo', 'config', 'bi'].includes(v) && !esAdmin())) v = 'inicio';
+  if (!VISTAS[v] || (['catalogo', 'config', 'bi', 'contenido'].includes(v) && !esAdmin())) v = 'inicio';
   ui.vista = v; location.hash = v;
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('activo', b.dataset.v === v || (!!b.dataset.mas && ['catalogo', 'config', 'bi'].includes(v))));
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('activo', b.dataset.v === v || (!!b.dataset.mas && ['catalogo', 'config', 'bi', 'contenido'].includes(v))));
   render();
 }
 async function render() {
@@ -210,10 +210,21 @@ VISTAS.reservas = async (cont) => {
   const sedeGrilla = ui.sedeId || ui.sedes[0]?.id;
   const sede = ui.sedes.find((s) => s.id === sedeGrilla);
   if (!sede) { cont.innerHTML = '<p class="aviso info">Crea primero una sede en "Sedes y usuarios".</p>'; return; }
-  const [canchas, reservas] = await Promise.all([
+  const [canchas, reservas, franjas] = await Promise.all([
     api(`/api/canchas?sede_id=${sedeGrilla}`),
     api(`/api/reservas?fecha=${ui.fecha}&sede_id=${sedeGrilla}`),
+    api(`/api/tarifas?sede_id=${sedeGrilla}`),
   ]);
+  // Fuera de las franjas definidas para el tipo de cancha ese día, la cancha no se atiende (celda gris)
+  const dia = diaIso(ui.fecha);
+  const cerrada = (c, m) => {
+    const fs = franjas.filter((f) => f.tipo === c.tipo);
+    return fs.length > 0 && !fs.some((f) => f.dias.includes(dia) && aMinutos(f.desde) <= m && m < (f.hasta === '24:00' ? 1440 : aMinutos(f.hasta)));
+  };
+  const precioEn = (c, m) => {
+    const f = franjas.find((x) => x.tipo === c.tipo && x.dias.includes(dia) && aMinutos(x.desde) <= m && m < (x.hasta === '24:00' ? 1440 : aMinutos(x.hasta)));
+    return f ? f.precio_hora : c.precio_hora;
+  };
   const todas = canchas.filter((c) => c.activa);
   if (!todas.find((c) => c.id === ui.canchaMovil)) ui.canchaMovil = todas[0]?.id;
   const activas = esMovil() ? todas.filter((c) => c.id === ui.canchaMovil) : todas;
@@ -231,7 +242,8 @@ VISTAS.reservas = async (cont) => {
         const n = Math.max(1, Math.ceil((fin - m) / 30));
         return `<td class="celda" rowspan="${n}" data-r="${r.id}"><div class="bloque e-${r.estado}">${hora(r.inicio)}–${hora(r.fin)} ${esc(r.cliente)}${r.pagado ? ' 💵' : ''}</div></td>`;
       }
-      return `<td class="celda" data-c="${c.id}" data-h="${h}" title="Nueva reserva ${h}"></td>`;
+      if (cerrada(c, m)) return '<td class="celda cerrada" title="Fuera de las franjas de atención"></td>';
+      return `<td class="celda" data-c="${c.id}" data-h="${h}" title="Nueva reserva ${h} · ${dinero(precioEn(c, m))}/h"></td>`;
     }).join('');
     filas.push(`<tr><th>${h}</th>${celdas}</tr>`);
   }
@@ -250,7 +262,7 @@ VISTAS.reservas = async (cont) => {
       </table></div>`;
   enlazarFecha(cont);
   const nueva = (canchaId, h) => formModal('Nueva reserva', [
-    { k: 'cancha_id', label: 'Cancha', type: 'select', opts: todas.map((c) => [c.id, `${c.nombre} (${c.tipo}) · ${dinero(c.precio_hora)}/h`]) },
+    { k: 'cancha_id', label: 'Cancha', type: 'select', opts: todas.map((c) => [c.id, `${c.nombre} (${c.tipo}) · ${c.con_franjas ? 'desde ' : ''}${dinero(c.precio_desde ?? c.precio_hora)}/h`]) },
     { k: 'fecha', label: 'Fecha', type: 'date', req: true },
     { k: 'hora', label: 'Hora inicio', type: 'select', opts: filas.map((_, i) => { const m = sede.hora_apertura * 60 + i * 30; const x = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; return [x, x]; }) },
     { k: 'duracion', label: 'Duración', type: 'select', opts: [[1, '1 hora'], [1.5, '1 ½ horas'], [2, '2 horas'], [2.5, '2 ½ horas'], [3, '3 horas']] },
@@ -259,6 +271,7 @@ VISTAS.reservas = async (cont) => {
     { k: 'email', label: 'Email (opcional)', type: 'email' },
     { k: 'origen', label: 'Origen', type: 'select', opts: [['mostrador', 'Mostrador'], ['telefono', 'Teléfono / WhatsApp']] },
     { k: 'pagado', label: 'Ya pagó', type: 'checkbox', def: false },
+    { k: 'metodo_pago', label: 'Método de pago (si ya pagó)', type: 'select', opts: METODOS_PAGO },
     { k: 'notas', label: 'Notas', type: 'textarea' },
   ], { cancha_id: canchaId, fecha: ui.fecha, hora: h, duracion: 1 }, (v) => api('/api/reservas', { method: 'POST', body: { ...v, duracion: Number(v.duracion) } }), 'Reservar');
   $('#btnNuevaReserva').onclick = () => nueva(activas[0]?.id, null);
@@ -279,7 +292,7 @@ function detalleReserva(r) {
       <tr><th>Horario</th><td>${fechaLarga(r.inicio)} · ${hora(r.inicio)}–${hora(r.fin)}</td></tr>
       <tr><th>Cliente</th><td>${esc(r.cliente)}<br><a href="tel:${esc(r.cliente_telefono)}">${esc(r.cliente_telefono)}</a>
         · <a target="_blank" rel="noopener" href="https://wa.me/${esc(telInternacional(r.cliente_telefono))}">WhatsApp</a>${r.cliente_email ? `<br>${esc(r.cliente_email)}` : ''}</td></tr>
-      <tr><th>Precio</th><td>${dinero(r.precio)}</td></tr>
+      <tr><th>Precio</th><td>${dinero(r.precio)}${r.pagado ? `<br><small class="suave">Cobrada${r.metodo_pago ? ' · ' + esc(nombreMetodo(r.metodo_pago)) : ''}${r.pagado_en ? ' · ' + esc(fechaHora(r.pagado_en)) : ''}</small>` : ''}</td></tr>
       <tr><th>Origen</th><td>${esc(r.origen)}</td></tr>
       ${r.notas ? `<tr><th>Notas</th><td>${esc(r.notas)}</td></tr>` : ''}
     </table>
@@ -289,7 +302,7 @@ function detalleReserva(r) {
       href="${esc(waConfirmar(r))}">💬 Enviar confirmación por WhatsApp</a>` : ''}
     <div class="acciones">
       <button class="sec" id="rCerrar">Cerrar</button>
-      <button class="sec" id="rPago">${r.pagado ? 'Marcar sin pagar' : '💵 Marcar pagada'}</button>
+      <button class="sec" id="rPago">${r.pagado ? 'Anular cobro' : '💵 Cobrar'}</button>
       ${acciones.map(([e, t, c]) => `<button class="${c}" data-e="${e}">${t}</button>`).join('')}
     </div>`);
   const cambiar = async (body) => {
@@ -300,19 +313,31 @@ function detalleReserva(r) {
     const el = $('#rHist'); if (!el) return;
     el.innerHTML = h.length ? `<ul style="padding-left:18px;margin:6px 0">${h.map((x) => `<li><b>${esc(fechaHora(x.creado_en))}</b> · ${esc(x.usuario)}: ${esc(x.detalle || x.accion)}</li>`).join('')}</ul>` : 'Sin cambios registrados.';
   }).catch(() => {});
-  $('#rPago').onclick = () => cambiar({ pagado: !r.pagado });
+  $('#rPago').onclick = () => {
+    if (r.pagado) { if (confirm('¿Anular el cobro de esta reserva? Saldrá de la caja del día.')) cambiar({ pagado: false }); return; }
+    cobrarReserva(r);
+  };
   $('#modalCuerpo').querySelectorAll('[data-e]').forEach((b) => {
     b.onclick = () => { if (b.dataset.e !== 'cancelada' || confirm('¿Cancelar esta reserva?')) cambiar({ estado: b.dataset.e }); };
   });
+}
+
+/** Registrar el cobro de una reserva eligiendo el método de pago */
+function cobrarReserva(r) {
+  formModal(`Cobrar reserva ${r.codigo}`, [
+    { k: 'metodo_pago', label: `Método de pago · ${dinero(r.precio)}`, type: 'select', opts: METODOS_PAGO },
+  ], { metodo_pago: 'efectivo' }, (v) => api(`/api/reservas/${r.id}`, { method: 'PATCH', body: { pagado: true, metodo_pago: v.metodo_pago } }), 'Registrar cobro');
 }
 
 // ---------- Ventas (punto de venta) ----------
 const carrito = new Map();
 VISTAS.ventas = async (cont) => {
   if (!ui.sedeId) {
-    cont.innerHTML = `<div class="aviso info">Elige una sede en la parte superior para registrar ventas.</div>
-      <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div><div id="listaVentas"></div>`;
+    cont.innerHTML = `<div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
+      <div id="resumenCaja"></div>
+      <div class="aviso info">Para registrar ventas de productos elige una sede en la parte superior.</div><div id="listaVentas"></div>`;
     enlazarFecha(cont);
+    await pintarResumenCaja($('#resumenCaja'));
     return pintarVentas($('#listaVentas'));
   }
   const inv = await api(`/api/inventario?sede_id=${ui.sedeId}`);
@@ -337,7 +362,7 @@ VISTAS.ventas = async (cont) => {
         <div class="acciones" style="display:flex;gap:8px;margin-top:12px"><button class="sec" id="vVaciar">Vaciar</button><button id="vCobrar" style="flex:1">Cobrar ${dinero(total)}</button></div>`
         : '<p class="suave">Toca un producto para agregarlo.</p>'}
     </div></div>
-    <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div><div id="listaVentas"></div>
+    <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div><div id="resumenCaja"></div><div id="listaVentas"></div>
     ${carrito.size ? `<div class="barra-cobro"><span class="total">🛒 ${[...carrito.values()].reduce((a, b) => a + b, 0)} · ${dinero(total)}</span>
       <button id="vIrCarrito">Ver y cobrar</button></div>` : ''}`;
   enlazarFecha(cont);
@@ -360,13 +385,40 @@ VISTAS.ventas = async (cont) => {
       } catch (err) { aviso($('#vMsg'), err.message); e.target.disabled = false; }
     };
   }
+  pintarResumenCaja($('#resumenCaja'));
   pintarVentas($('#listaVentas'));
 };
+
+/** Caja del día: productos + reservas de cancha cobradas, desglose por método y reservas por cobrar */
+async function pintarResumenCaja(el) {
+  const r = await api(`/api/ventas/resumen?desde=${ui.fecha}&${qsSede()}`);
+  const varias = !ui.sedeId;
+  el.innerHTML = `<div class="kpis">
+      <div class="kpi"><div class="t">🛒 Productos (${r.productos.ventas} ventas)</div><div class="v">${dinero(r.productos.total)}</div></div>
+      <div class="kpi"><div class="t">⚽ Canchas (${r.canchas.reservas} cobradas)</div><div class="v">${dinero(r.canchas.total)}</div></div>
+      <div class="kpi" style="border-color:var(--verde)"><div class="t">💰 Total del día</div><div class="v" style="color:var(--verde-osc)">${dinero(r.total)}</div></div>
+    </div>
+    ${r.por_metodo.length ? `<div class="tarjeta tabla-scroll"><h3>Caja por método de pago</h3><table><tr><th>Método</th><th class="num">Productos</th><th class="num">Canchas</th><th class="num">Total</th></tr>
+      ${r.por_metodo.map((m) => `<tr><td class="titulo-celda" data-label="">${esc(nombreMetodo(m.metodo_pago))}</td><td class="num">${dinero(m.productos)}</td><td class="num">${dinero(m.canchas)}</td><td class="num"><b>${dinero(m.total)}</b></td></tr>`).join('')}</table></div>` : ''}
+    <div class="tarjeta tabla-scroll"><h3>⚽ Reservas por cobrar (${r.reservas_por_cobrar.length})</h3>
+      ${r.reservas_por_cobrar.length ? `<table><tr><th>Hora</th>${varias ? '<th>Sede</th>' : ''}<th>Cancha</th><th>Cliente</th><th>Estado</th><th class="num">Valor</th><th></th></tr>
+      ${r.reservas_por_cobrar.map((x) => `<tr><td>${hora(x.inicio)}–${hora(x.fin)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)}</td>
+        <td class="titulo-celda" data-label="">${esc(x.cliente)}</td><td>${estadoTag(x.estado)}</td><td class="num">${dinero(x.precio)}</td>
+        <td class="acciones-celda" data-label=""><button class="chico" data-cobrar="${x.id}">💵 Cobrar</button></td></tr>`).join('')}</table>`
+        : '<p class="suave">No hay reservas pendientes de cobro para este día.</p>'}</div>
+    <div class="tarjeta tabla-scroll"><h3>✅ Reservas cobradas (${r.reservas_cobradas.length} · ${dinero(r.canchas.total)})</h3>
+      ${r.reservas_cobradas.length ? `<table><tr><th>Cobro</th>${varias ? '<th>Sede</th>' : ''}<th>Reserva</th><th>Cliente</th><th>Pago</th><th class="num">Valor</th></tr>
+      ${r.reservas_cobradas.map((x) => `<tr><td>${horaDe(x.pagado_en)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)} · ${fechaLarga(x.inicio)} ${hora(x.inicio)}</td>
+        <td class="titulo-celda" data-label="">${esc(x.cliente)}</td><td>${esc(nombreMetodo(x.metodo_pago))}</td><td class="num">${dinero(x.precio)}</td></tr>`).join('')}</table>`
+        : '<p class="suave">Aún no se han cobrado reservas este día.</p>'}</div>`;
+  prepararTablas(el);
+  el.querySelectorAll('[data-cobrar]').forEach((b) => { b.onclick = () => cobrarReserva(r.reservas_por_cobrar.find((x) => x.id === Number(b.dataset.cobrar))); });
+}
 
 async function pintarVentas(el) {
   const ventas = await api(`/api/ventas?desde=${ui.fecha}&${qsSede()}`);
   const validas = ventas.filter((v) => !v.anulada);
-  el.innerHTML = `<div class="tarjeta tabla-scroll"><h3>Ventas del ${fechaLarga(ui.fecha)} · ${validas.length} · ${dinero(validas.reduce((s, v) => s + v.total, 0))}</h3>
+  el.innerHTML = `<div class="tarjeta tabla-scroll"><h3>🛒 Ventas de productos del ${fechaLarga(ui.fecha)} · ${validas.length} · ${dinero(validas.reduce((s, v) => s + v.total, 0))}</h3>
     <table><tr><th>#</th><th>Hora</th>${ui.sedeId ? '' : '<th>Sede</th>'}<th>Productos</th><th>Pago</th><th>Vendedor</th><th class="num">Total</th>${esAdmin() ? '<th></th>' : ''}</tr>
     ${ventas.map((v) => `<tr style="${v.anulada ? 'text-decoration:line-through;color:#94a3b8' : ''}"><td>${v.id}</td><td>${horaDe(v.creado_en)}</td>
       ${ui.sedeId ? '' : `<td>${esc(v.sede)}</td>`}<td>${v.items.map((i) => `${i.cantidad}× ${esc(i.producto)}`).join(', ')}</td><td>${esc(v.metodo_pago)}</td>
@@ -450,7 +502,7 @@ VISTAS.catalogo = async (cont) => {
 
 // ---------- Sedes, canchas y usuarios (admin) ----------
 VISTAS.config = async (cont) => {
-  const [sedes, canchas, usuarios] = await Promise.all([api('/api/sedes'), api('/api/canchas'), api('/api/usuarios')]);
+  const [sedes, canchas, usuarios, todasTarifas] = await Promise.all([api('/api/sedes'), api('/api/canchas'), api('/api/usuarios'), api('/api/tarifas')]);
   ui.sedes = sedes;
   const horas = Array.from({ length: 25 }, (_, i) => [i, `${i}:00`]);
   const camposSede = [{ k: 'nombre', label: 'Nombre', req: true }, { k: 'direccion', label: 'Dirección' }, { k: 'telefono', label: 'Teléfono' },
@@ -460,7 +512,8 @@ VISTAS.config = async (cont) => {
     { k: 'activa', label: 'Activa', type: 'checkbox' }];
   const camposCancha = [{ k: 'sede_id', label: 'Sede', type: 'select', opts: opcionesSedes() }, { k: 'nombre', label: 'Nombre', req: true },
     { k: 'tipo', label: 'Tipo', type: 'select', opts: [['F5', 'Fútbol 5'], ['F8', 'Fútbol 8']] },
-    { k: 'precio_hora', label: 'Precio por hora', type: 'number', min: 0, step: 'any', req: true }, { k: 'activa', label: 'Activa', type: 'checkbox' }];
+    { k: 'precio_hora', label: 'Precio por hora base', type: 'number', min: 0, step: 'any', req: true,
+      ayuda: 'Se usa cuando la sede no tiene tarifas por franja para este tipo de cancha.' }, { k: 'activa', label: 'Activa', type: 'checkbox' }];
   const camposUsuario = (nuevo) => [{ k: 'nombre', label: 'Nombre', req: true }, { k: 'email', label: 'Email (usuario de ingreso)', type: 'email', req: true },
     { k: 'rol', label: 'Rol', type: 'select', opts: [['operador', 'Operador (una sede)'], ['admin', 'Administrador (todas las sedes)']] },
     { k: 'sede_id', label: 'Sede (para operador)', type: 'select', opts: [['', '—'], ...opcionesSedes()] },
@@ -469,11 +522,14 @@ VISTAS.config = async (cont) => {
   const fixNum = (v) => ({ ...v, hora_apertura: Number(v.hora_apertura), hora_cierre: Number(v.hora_cierre) });
   cont.innerHTML = `
     <div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Sedes</h3><div style="flex:0"><button id="nSede">+ Sede</button></div></div>
-      <table><tr><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Horario</th><th>Coordinador (WhatsApp)</th><th>Canchas</th><th>Estado</th><th></th></tr>
+      <table><tr><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Horario</th><th>Coordinador (WhatsApp)</th><th>Canchas</th><th>Tarifas</th><th>Estado</th><th></th></tr>
       ${sedes.map((s) => `<tr><td>${esc(s.nombre)}</td><td>${esc(s.direccion || '')}</td><td>${esc(s.telefono || '')}</td><td>${s.hora_apertura}:00–${s.hora_cierre}:00</td><td>${s.whatsapp_avisos ? esc(s.whatsapp_avisos) : '<span class="suave">Sin configurar</span>'}</td>
-        <td>${canchas.filter((c) => c.sede_id === s.id).length}</td><td>${s.activa ? 'Activa' : 'Inactiva'}</td><td><button class="sec chico" data-s="${s.id}">Editar</button></td></tr>`).join('')}</table></div>
+        <td>${canchas.filter((c) => c.sede_id === s.id).length}</td>
+        <td>${(() => { const n = todasTarifas.filter((t) => t.sede_id === s.id).length; return n ? `${n} franja${n > 1 ? 's' : ''}` : '<span class="suave">Precio fijo</span>'; })()}</td>
+        <td>${s.activa ? 'Activa' : 'Inactiva'}</td>
+        <td style="white-space:nowrap"><button class="sec chico" data-s="${s.id}">Editar</button> <button class="chico" data-tarifas="${s.id}">💲 Tarifas y horarios</button></td></tr>`).join('')}</table></div>
     <div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Canchas</h3><div style="flex:0"><button id="nCancha" ${sedes.length ? '' : 'disabled'}>+ Cancha</button></div></div>
-      <table><tr><th>Sede</th><th>Cancha</th><th>Tipo</th><th class="num">Precio/hora</th><th>Estado</th><th></th></tr>
+      <table><tr><th>Sede</th><th>Cancha</th><th>Tipo</th><th class="num">Precio/hora base</th><th>Estado</th><th></th></tr>
       ${canchas.map((c) => `<tr><td>${esc(c.sede)}</td><td>${esc(c.nombre)}</td><td>${c.tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'}</td><td class="num">${dinero(c.precio_hora)}</td>
         <td>${c.activa ? 'Activa' : 'Inactiva'}</td><td><button class="sec chico" data-c="${c.id}">Editar</button></td></tr>`).join('')}</table></div>
     <div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Usuarios (empleados)</h3><div style="flex:0"><button id="nUsuario">+ Usuario</button></div></div>
@@ -483,6 +539,7 @@ VISTAS.config = async (cont) => {
   $('#nSede').onclick = () => formModal('Nueva sede', camposSede, { hora_apertura: 8, hora_cierre: 23 }, (v) => api('/api/sedes', { method: 'POST', body: fixNum(v) }).then(recargarSedes));
   $('#nCancha').onclick = () => formModal('Nueva cancha', camposCancha, { sede_id: ui.sedeId || sedes[0]?.id }, (v) => api('/api/canchas', { method: 'POST', body: v }));
   $('#nUsuario').onclick = () => formModal('Nuevo usuario', camposUsuario(true), {}, (v) => api('/api/usuarios', { method: 'POST', body: v }));
+  cont.querySelectorAll('[data-tarifas]').forEach((b) => { b.onclick = () => abrirTarifas(sedes.find((x) => x.id === Number(b.dataset.tarifas))); });
   cont.querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { const s = sedes.find((x) => x.id === Number(b.dataset.s));
     formModal('Editar sede', camposSede, s, (v) => api(`/api/sedes/${s.id}`, { method: 'PUT', body: fixNum(v) }).then(recargarSedes)); }; });
   cont.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const c = canchas.find((x) => x.id === Number(b.dataset.c));
@@ -490,17 +547,223 @@ VISTAS.config = async (cont) => {
   cont.querySelectorAll('[data-u]').forEach((b) => { b.onclick = () => { const u = usuarios.find((x) => x.id === Number(b.dataset.u));
     formModal('Editar usuario', camposUsuario(false), u, (v) => api(`/api/usuarios/${u.id}`, { method: 'PUT', body: v })); }; });
 };
+// ---------- Tarifas por franja (precios y horarios según día y hora) ----------
+async function abrirTarifas(sede, editando = null, msg = '') {
+  const lista = await api(`/api/tarifas?sede_id=${sede.id}`);
+  const opcHoras = [];
+  for (let m = sede.hora_apertura * 60; m <= sede.hora_cierre * 60; m += 30) opcHoras.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  const f = editando || { tipo: 'F5', dias: [1, 2, 3, 4, 5], desde: opcHoras[0], hasta: opcHoras[opcHoras.length - 1], precio_hora: '', nombre: '' };
+  const filas = (tipo) => lista.filter((t) => t.tipo === tipo);
+  const tabla = (tipo) => {
+    const fs = filas(tipo);
+    return `<h3 style="margin-top:14px">${tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'}</h3>${fs.length ? `<table><tr><th>Franja</th><th>Días</th><th>Horario</th><th class="num">Precio/h</th><th></th></tr>
+      ${fs.map((t) => `<tr><td class="titulo-celda" data-label="">${esc(t.nombre || '—')}</td><td data-label="Días">${esc(t.dias_texto)}</td><td data-label="Horario">${t.desde}–${t.hasta}</td>
+        <td class="num" data-label="Precio/h"><b>${dinero(t.precio_hora)}</b></td>
+        <td class="acciones-celda" data-label="" style="white-space:nowrap"><button class="sec chico" data-ed="${t.id}">Editar</button> <button class="sec chico" data-del="${t.id}">Eliminar</button></td></tr>`).join('')}</table>`
+      : '<p class="suave">Sin franjas: se usa el horario general de la sede y el precio base de cada cancha.</p>'}`;
+  };
+  abrirModal(`<h2>💲 Tarifas y horarios · ${esc(sede.nombre)}</h2>
+    <p class="suave" style="font-size:13px">Define precios por <b>día y franja horaria</b> (ej. Lun–Vie 8:00–17:00 a un valor y 17:00–23:00 a otro; Sáb–Dom otro valor).
+      Si un tipo de cancha tiene franjas, <b>solo se puede reservar dentro de ellas</b>: así defines también el horario de cada día.
+      Horario general de la sede: ${sede.hora_apertura}:00–${sede.hora_cierre}:00.</p>
+    <div class="tabla-scroll">${tabla('F5')}${tabla('F8')}</div>
+    <div class="tarjeta" style="margin-top:14px;background:var(--fondo)">
+      <h3 style="margin-top:0">${editando ? 'Editar franja' : '+ Nueva franja'}</h3>
+      <form id="fTarifa">
+        <div class="fila">
+          <div><label for="tTipo">Tipo de cancha</label><select id="tTipo"><option value="F5" ${f.tipo === 'F5' ? 'selected' : ''}>Fútbol 5</option><option value="F8" ${f.tipo === 'F8' ? 'selected' : ''}>Fútbol 8</option></select></div>
+          <div><label for="tNombre">Nombre (opcional)</label><input id="tNombre" maxlength="40" placeholder="Ej. Hora pico" value="${esc(f.nombre || '')}"></div>
+        </div>
+        <label style="margin-top:10px">Días</label>
+        <div class="opciones" id="tDias">${DIAS.map(([n, l, nom]) => `<button type="button" class="opcion chico ${f.dias.includes(n) ? 'sel' : ''}" data-d="${n}" title="${nom}" style="min-width:42px">${l}</button>`).join('')}
+          <button type="button" class="sec chico" data-pre="1,2,3,4,5">Lun–Vie</button><button type="button" class="sec chico" data-pre="6,7">Sáb–Dom</button><button type="button" class="sec chico" data-pre="1,2,3,4,5,6,7">Todos</button></div>
+        <div class="fila" style="margin-top:10px">
+          <div><label for="tDesde">Desde</label><select id="tDesde">${opcHoras.slice(0, -1).map((h) => `<option ${h === f.desde ? 'selected' : ''}>${h}</option>`).join('')}</select></div>
+          <div><label for="tHasta">Hasta</label><select id="tHasta">${opcHoras.slice(1).map((h) => `<option ${h === f.hasta ? 'selected' : ''}>${h}</option>`).join('')}</select></div>
+          <div><label for="tPrecio">Precio por hora</label><input id="tPrecio" type="number" min="0" step="any" required value="${esc(f.precio_hora)}"></div>
+        </div>
+        <div id="tMsg">${msg ? `<div class="aviso ok">${esc(msg)}</div>` : ''}</div>
+        <div class="acciones">${editando ? '<button type="button" class="sec" id="tCancelarEd">Cancelar edición</button>' : ''}<button>${editando ? 'Guardar cambios' : 'Agregar franja'}</button></div>
+      </form>
+    </div>
+    <div class="acciones"><button class="sec" id="tCerrar">Cerrar</button></div>`);
+  const dias = new Set(f.dias);
+  const pintarDias = () => $('#tDias').querySelectorAll('[data-d]').forEach((b) => b.classList.toggle('sel', dias.has(Number(b.dataset.d))));
+  $('#tDias').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.pre) { dias.clear(); b.dataset.pre.split(',').forEach((d) => dias.add(Number(d))); }
+    else if (b.dataset.d) { const d = Number(b.dataset.d); if (dias.has(d)) dias.delete(d); else dias.add(d); }
+    pintarDias();
+  };
+  $('#tCerrar').onclick = () => { cerrarModal(); render(); };
+  if (editando) $('#tCancelarEd').onclick = () => abrirTarifas(sede);
+  $('#fTarifa').onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { sede_id: sede.id, tipo: $('#tTipo').value, nombre: $('#tNombre').value, dias: [...dias], desde: $('#tDesde').value, hasta: $('#tHasta').value, precio_hora: Number($('#tPrecio').value) };
+    try {
+      await api(editando ? `/api/tarifas/${editando.id}` : '/api/tarifas', { method: editando ? 'PUT' : 'POST', body });
+      abrirTarifas(sede, null, editando ? 'Franja actualizada' : 'Franja agregada');
+    } catch (err) { aviso($('#tMsg'), err.message); }
+  };
+  $('#modalCuerpo').querySelectorAll('[data-ed]').forEach((b) => { b.onclick = () => abrirTarifas(sede, lista.find((t) => t.id === Number(b.dataset.ed))); });
+  $('#modalCuerpo').querySelectorAll('[data-del]').forEach((b) => { b.onclick = async () => {
+    const t = lista.find((x) => x.id === Number(b.dataset.del));
+    if (!confirm(`¿Eliminar la franja ${t.dias_texto} ${t.desde}–${t.hasta} (${t.tipo})?`)) return;
+    try { await api(`/api/tarifas/${t.id}`, { method: 'DELETE' }); abrirTarifas(sede, null, 'Franja eliminada'); } catch (err) { alert(err.message); }
+  }; });
+}
+
 async function recargarSedes() {
   ui.sedes = await api('/api/sedes');
   $('#selSede').innerHTML = '<option value="">Todas las sedes</option>' + ui.sedes.map((s) => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('');
   $('#selSede').value = ui.sedeId || '';
 }
 
+// ---------- Contenido: marca, color, imágenes y textos (admin) ----------
+/** Reduce y comprime la foto en el celular antes de subirla (las fotos de teléfono pesan varios MB). */
+async function comprimirImagen(file, { max = 1600, tipo = 'image/jpeg', calidad = 0.82 } = {}) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  const ctx = cv.getContext('2d');
+  if (tipo === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  return new Promise((r) => cv.toBlob(r, tipo, calidad));
+}
+async function subirImagen(file, params, opciones) {
+  const blob = await comprimirImagen(file, opciones);
+  const res = await fetch(`/api/contenido/imagenes?${new URLSearchParams(params)}`, {
+    method: 'POST', headers: { 'content-type': blob.type, authorization: 'Bearer ' + sesion.token }, body: blob,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'No se pudo subir la imagen');
+  return data;
+}
+async function refrescarMarca() {
+  try { window.aplicarContenido(await (await fetch('/api/public/contenido', { cache: 'no-cache' })).json()); } catch { /* */ }
+}
+
+VISTAS.contenido = async (cont) => {
+  const [c, canchas] = await Promise.all([api('/api/contenido'), api('/api/canchas')]);
+  const imgs = (tipo, canchaId) => c.imagenes.filter((i) => i.tipo === tipo && (canchaId === undefined || i.cancha_id === canchaId));
+  const miniaturas = (lista, conTitulo) => lista.map((i) => `<figure class="mini">
+      <img src="${esc(i.url)}" alt="">
+      ${conTitulo ? `<input data-tit="${i.id}" value="${esc(i.titulo || '')}" placeholder="Título" maxlength="80">` : ''}
+      <button class="peligro chico" data-borrar="${i.id}" title="Eliminar">✕</button></figure>`).join('');
+  const subir = (id, texto, multiple = true) => `<label class="btn sec subir">${texto}<input type="file" id="${id}" accept="image/jpeg,image/png,image/webp" ${multiple ? 'multiple' : ''} hidden></label>`;
+  const servTxt = (c.servicios || []).map((s) => `${s.icono || ''} | ${s.titulo || ''} | ${s.texto || ''}`).join('\n');
+  const rd = c.responsable_datos || {};
+  const porSede = {};
+  canchas.forEach((k) => { (porSede[k.sede] = porSede[k.sede] || []).push(k); });
+  cont.innerHTML = `<div class="contenido-ed">
+    <div class="tarjeta"><h3>🎨 Marca</h3>
+      <div class="fila">
+        <div><label for="cNombre">Nombre del negocio</label><input id="cNombre" maxlength="60" value="${esc(c.nombre)}"></div>
+        <div><label for="cColor">Color principal</label><div style="display:flex;gap:8px">
+          <input type="color" id="cColor" value="${esc(c.color)}" style="width:56px;padding:2px;height:42px">
+          <input id="cColorTxt" value="${esc(c.color)}" maxlength="7" style="max-width:120px"></div></div>
+      </div>
+      <label for="cEslogan" style="margin-top:10px">Eslogan (portada de la página)</label><input id="cEslogan" maxlength="200" value="${esc(c.eslogan)}">
+      <p class="suave" style="margin:10px 0 4px">Vista previa</p>
+      <div id="cPrevia" class="previa-marca"><span class="pm-logo">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : '⚽'}</span><b id="cPreviaNombre">${esc(c.nombre)}</b><span class="espacio"></span><span class="pm-btn">Reservar</span></div>
+      <div class="fila" style="margin-top:12px;align-items:center">
+        <div style="flex:0 1 auto"><b>Logo</b><br><small class="suave">PNG con fondo transparente, cuadrado o horizontal</small></div>
+        <div style="flex:0 1 auto">${subir('upLogo', c.logo_url ? 'Cambiar logo' : 'Subir logo', false)}</div>
+        ${c.logo_url ? `<div style="flex:0 1 auto"><button class="sec" data-borrar="${imgs('logo')[0].id}">Quitar logo</button></div>` : ''}
+      </div>
+    </div>
+    <div class="tarjeta"><h3>🖼️ Portada de la página de inicio</h3>
+      <div class="portada-previa" style="${c.portada_url ? `background-image:url('${esc(c.portada_url)}')` : ''}"><span>${esc(c.nombre)}</span></div>
+      <div class="opciones" style="margin-top:10px">${subir('upPortada', c.portada_url && imgs('portada').length ? 'Cambiar portada' : 'Subir portada', false)}
+        ${imgs('portada').length ? `<button class="sec" data-borrar="${imgs('portada')[0].id}">Quitar (usar la de ejemplo)</button>` : ''}</div>
+      <small class="suave">Foto horizontal (se recorta a lo ancho). Se reduce y comprime automáticamente.</small>
+    </div>
+    <div class="tarjeta"><h3>⚽ Fotos de las canchas</h3>
+      <p class="suave">Se muestran al cliente cuando elige la cancha en la reserva (máx. 10 por cancha).</p>
+      ${Object.entries(porSede).map(([sedeN, ks]) => `<h4 style="margin:14px 0 6px">${esc(sedeN)}</h4>
+        ${ks.map((k) => `<div class="cancha-fotos"><div class="fila" style="align-items:center"><div><b>${esc(k.nombre)}</b> <span class="suave">· ${k.tipo === 'F5' ? 'Fútbol 5' : 'Fútbol 8'} · ${imgs('cancha', k.id).length} foto(s)</span></div>
+          <div style="flex:0 1 auto">${subir('upC' + k.id, '+ Fotos')}</div></div>
+          <div class="minis">${miniaturas(imgs('cancha', k.id), false)}</div></div>`).join('')}`).join('') || '<p class="suave">Crea canchas en "Sedes y usuarios".</p>'}
+    </div>
+    <div class="tarjeta"><h3>📷 Galería de la página de inicio</h3>
+      <p class="suave">Si no subes fotos aquí, la página muestra las fotos de las canchas. Máx. 30.</p>
+      <div class="minis">${miniaturas(imgs('galeria'), true)}</div>
+      <div style="margin-top:10px">${subir('upGaleria', '+ Agregar fotos a la galería')}</div>
+    </div>
+    <div class="tarjeta"><h3>📞 Contacto y redes</h3>
+      <div class="fila">
+        <div><label for="cWa">WhatsApp del negocio (con indicativo)</label><input id="cWa" inputmode="tel" placeholder="573001234567" value="${esc(c.whatsapp)}"></div>
+        <div><label for="cIg">Instagram</label><input id="cIg" placeholder="micancha" value="${esc(c.instagram)}"></div>
+        <div><label for="cFb">Facebook</label><input id="cFb" placeholder="micancha" value="${esc(c.facebook)}"></div>
+      </div>
+    </div>
+    <div class="tarjeta"><h3>✨ Servicios</h3>
+      <label for="cServ">Uno por línea: <code>ícono | título | descripción</code></label>
+      <textarea id="cServ" rows="6">${esc(servTxt)}</textarea>
+    </div>
+    <div class="tarjeta"><h3>⚖️ Datos legales (política de privacidad)</h3>
+      <div class="fila">
+        <div><label for="rdRazon">Razón social</label><input id="rdRazon" value="${esc(rd.razon_social || '')}"></div>
+        <div><label for="rdNit">NIT</label><input id="rdNit" value="${esc(rd.nit || '')}"></div>
+        <div><label for="rdEmail">Email para datos personales</label><input id="rdEmail" type="email" value="${esc(rd.email || '')}"></div>
+      </div>
+      <div class="fila" style="margin-top:8px">
+        <div><label for="rdDir">Dirección</label><input id="rdDir" value="${esc(rd.direccion || '')}"></div>
+        <div><label for="rdTel">Teléfono</label><input id="rdTel" value="${esc(rd.telefono || '')}"></div>
+      </div>
+    </div>
+    <div class="barra-guardar"><div id="cMsg"></div><button id="cGuardar">💾 Guardar textos y color</button></div>
+  </div>`;
+  // Color: sincroniza selector y texto, y muestra la vista previa en vivo
+  const previa = (col) => { $('#cPrevia').style.background = col; };
+  previa(c.color);
+  $('#cColor').oninput = (e) => { $('#cColorTxt').value = e.target.value; previa(e.target.value); };
+  $('#cColorTxt').oninput = (e) => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { $('#cColor').value = e.target.value; previa(e.target.value); } };
+  $('#cNombre').oninput = (e) => { $('#cPreviaNombre').textContent = e.target.value; };
+  $('#cGuardar').onclick = async () => {
+    const servicios = $('#cServ').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[1])
+      .map(([icono, titulo, texto]) => ({ icono, titulo, texto: texto || '' }));
+    try {
+      await api('/api/contenido', { method: 'PUT', body: {
+        nombre: $('#cNombre').value, eslogan: $('#cEslogan').value, color: $('#cColorTxt').value,
+        whatsapp: $('#cWa').value, instagram: $('#cIg').value, facebook: $('#cFb').value, servicios,
+        responsable_datos: { razon_social: $('#rdRazon').value, nit: $('#rdNit').value, email: $('#rdEmail').value, direccion: $('#rdDir').value, telefono: $('#rdTel').value },
+      } });
+      await refrescarMarca();
+      aviso($('#cMsg'), 'Guardado. La página de clientes ya muestra los cambios.', 'ok');
+    } catch (err) { aviso($('#cMsg'), err.message); }
+  };
+  // Subidas de imágenes
+  const manejar = (id, params, opciones) => {
+    const input = $('#' + id); if (!input) return;
+    input.onchange = async () => {
+      const files = [...input.files]; if (!files.length) return;
+      aviso($('#cMsg'), `Subiendo ${files.length} imagen(es)…`, 'info');
+      try {
+        for (const f of files) await subirImagen(f, params, opciones);
+        await refrescarMarca(); render();
+      } catch (err) { aviso($('#cMsg'), err.message); }
+    };
+  };
+  manejar('upLogo', { tipo: 'logo' }, { max: 512, tipo: 'image/png' });
+  manejar('upPortada', { tipo: 'portada' }, { max: 1920, calidad: 0.8 });
+  manejar('upGaleria', { tipo: 'galeria' });
+  canchas.forEach((k) => manejar('upC' + k.id, { tipo: 'cancha', cancha_id: k.id }));
+  cont.querySelectorAll('[data-borrar]').forEach((b) => { b.onclick = async () => {
+    if (!confirm('¿Eliminar esta imagen?')) return;
+    try { await api(`/api/contenido/imagenes/${b.dataset.borrar}`, { method: 'DELETE' }); await refrescarMarca(); render(); } catch (err) { alert(err.message); }
+  }; });
+  cont.querySelectorAll('[data-tit]').forEach((inp) => { inp.onchange = async () => {
+    try { await api(`/api/contenido/imagenes/${inp.dataset.tit}`, { method: 'PUT', body: { titulo: inp.value } }); await refrescarMarca(); } catch (err) { alert(err.message); }
+  }; });
+};
+
 // ---------- Reportes / BI (admin) ----------
 VISTAS.bi = async (cont) => {
   const desde = sumarDias(ui.fecha, -30);
   const ds = [['reservas', 'Reservas (sede, cancha, tipo, hora, estado, precio, cliente)'], ['ventas', 'Ventas detalle por producto (cantidad, precio, costo, margen)'],
-    ['inventario', 'Inventario actual por sede (stock, mínimo, valor)'], ['movimientos', 'Movimientos de inventario (kardex)'], ['canchas', 'Catálogo de canchas'], ['historial', 'Historial de cambios de reservas (quién, qué, cuándo)']];
+    ['inventario', 'Inventario actual por sede (stock, mínimo, valor)'], ['movimientos', 'Movimientos de inventario (kardex)'], ['canchas', 'Catálogo de canchas'], ['historial', 'Historial de cambios de reservas (quién, qué, cuándo)'], ['ingresos', 'Ingresos unificados: productos + canchas cobradas, por método de pago']];
   const origen = location.origin;
   cont.innerHTML = `<div class="tarjeta"><h3>Descargar datos (CSV para Excel / Power BI)</h3>
     <div class="fila"><div><label for="biDesde">Desde</label><input type="date" id="biDesde" value="${desde}"></div>

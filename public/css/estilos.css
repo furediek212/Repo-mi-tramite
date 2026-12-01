@@ -1,4 +1,5 @@
 :root {
+  --marca-profundo: #0f2e1a;
   --verde: #15803d; --verde-osc: #166534; --verde-claro: #dcfce7;
   --fondo: #f4f6f5; --tarjeta: #fff; --texto: #1f2937; --suave: #6b7280; --borde: #e5e7eb;
   --rojo: #b91c1c; --rojo-claro: #fee2e2; --ambar: #b45309; --ambar-claro: #fef3c7; --azul: #1d4ed8; --azul-claro: #dbeafe;
@@ -150,3 +151,40 @@ code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; word-break: br
   .paso h2 { font-size: 19px; }
   #btnReservar { width: 100%; padding: 14px; font-size: 17px; }
 }
+
+/* Logo de la marca (configurable en Contenido) */
+.logo-marca { height: 1.6em; width: auto; max-width: 140px; vertical-align: middle; border-radius: 6px; object-fit: contain; }
+.login .logo-marca { height: 2.2em; }
+
+/* Precio bajo la hora (tarifas por franja) y fotos de la cancha en la reserva */
+.slot:has(small) { flex-direction: column; gap: 0; line-height: 1.15; padding: 7px 0; }
+.slot small { display: block; font-size: 10px; font-weight: 500; opacity: .75; }
+.fotos-cancha { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; scroll-snap-type: x mandatory; }
+.fotos-cancha:empty { display: none; }
+.fotos-cancha img { height: 120px; border-radius: 10px; scroll-snap-align: start; flex: 0 0 auto; object-fit: cover; }
+
+/* Agenda: horario fuera de las franjas de atención */
+.grilla td.celda.cerrada { background: repeating-linear-gradient(45deg, #f1f5f9, #f1f5f9 6px, #e2e8f0 6px, #e2e8f0 12px); cursor: not-allowed; }
+.grilla td.celda.cerrada:hover { background: repeating-linear-gradient(45deg, #f1f5f9, #f1f5f9 6px, #e2e8f0 6px, #e2e8f0 12px); }
+/* Ventanas más anchas para tarifas */
+.modal:has(#fTarifa) { max-width: 780px; }
+/* Módulo de contenido */
+.previa-marca { display: flex; align-items: center; gap: 10px; color: #fff; padding: 12px 16px; border-radius: 10px; }
+.previa-marca .pm-logo img { height: 34px; width: auto; max-width: 140px; vertical-align: middle; border-radius: 6px; }
+.previa-marca .pm-btn { background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.6); padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+.portada-previa { height: 180px; border-radius: 10px; background: var(--marca-profundo) center / cover no-repeat; display: flex; align-items: flex-end; padding: 14px; position: relative; overflow: hidden; }
+.portada-previa::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.6), rgba(0,0,0,.1)); }
+.portada-previa span { position: relative; color: #fff; font-weight: 800; font-size: 22px; }
+.minis { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.mini { position: relative; margin: 0; width: 140px; }
+.mini img { width: 140px; height: 94px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--borde); }
+.mini input { margin-top: 4px; padding: 6px 8px; font-size: 13px; }
+.mini button { position: absolute; top: 4px; right: 4px; min-height: 0; padding: 2px 8px; }
+.cancha-fotos { border-top: 1px solid var(--borde); padding: 10px 0; }
+label.subir { cursor: pointer; margin: 0; color: var(--texto); font-size: 14px; }
+.barra-guardar { position: sticky; bottom: 0; background: var(--fondo); padding: 10px 0; display: flex; gap: 10px; align-items: center; justify-content: flex-end; z-index: 3; }
+.barra-guardar #cMsg { flex: 1; }
+@media (max-width: 700px) { .barra-guardar { bottom: calc(56px + env(safe-area-inset-bottom)); } .mini, .mini img { width: calc(50vw - 30px); } }
+
+/* Botones de acción en cabeceras de tarjetas (+ Sede, + Cancha…) sin partirse */
+.fila > div[style*="flex:0"] { flex: 0 0 auto !important; }

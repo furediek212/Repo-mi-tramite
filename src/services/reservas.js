@@ -3,6 +3,8 @@ const {
   HttpError, validarFecha, validarHora, sumarHoras, minutosDelDia, codigoReserva, texto, numero, ahoraLocal,
 } = require('../util');
 
+const tarifas = require('./tarifas');
+
 const DURACIONES = [1, 1.5, 2, 2.5, 3];
 
 async function obtenerCancha(client, canchaId) {
@@ -49,6 +51,8 @@ async function disponibilidad(canchaId, fecha) {
     [canchaId, fecha]
   );
   const ahora = ahoraLocal();
+  const franjas = await tarifas.franjasDe(db, cancha.sede_id, cancha.tipo);
+  const dia = tarifas.diaSemana(fecha);
   const bloques = [];
   for (let m = cancha.hora_apertura * 60; m < cancha.hora_cierre * 60; m += 30) {
     const hora = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -58,11 +62,12 @@ async function disponibilidad(canchaId, fecha) {
       return m < fin && m + 30 > ini;
     });
     const pasado = fecha < ahora.fecha || (fecha === ahora.fecha && hora <= ahora.hora);
-    bloques.push({ hora, ocupado, pasado });
+    const precio = tarifas.precioBloque(franjas, dia, m, Number(cancha.precio_hora));
+    bloques.push({ hora, ocupado, pasado, cerrado: precio === null, precio_hora: precio });
   }
   return {
     cancha: { id: cancha.id, nombre: cancha.nombre, tipo: cancha.tipo, precio_hora: cancha.precio_hora, sede: cancha.sede },
-    fecha, bloques,
+    fecha, bloques, con_franjas: franjas.length > 0,
   };
 }
 
@@ -89,8 +94,9 @@ async function crearReserva(opts) {
     const fin = sumarHoras(fecha, hora, duracion);
     if (!opts.permitirPasado && inicio <= ahoraLocal().ts) throw new HttpError(400, 'No se puede reservar en el pasado');
 
+    const franjas = await tarifas.franjasDe(client, cancha.sede_id, cancha.tipo);
+    const precio = tarifas.cotizar(franjas, fecha, ini, ini + duracion * 60, Number(cancha.precio_hora));
     const clienteId = await upsertCliente(client, opts.cliente || {});
-    const precio = Math.round(cancha.precio_hora * duracion * 100) / 100;
     try {
       const { rows } = await client.query(
         `INSERT INTO reservas (codigo, cancha_id, cliente_id, inicio, fin, estado, precio, origen, notas, creado_por)

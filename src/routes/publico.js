@@ -13,7 +13,10 @@ const limiteReservas = rateLimit({ windowMs: 15 * 60 * 1000, limit: () => Number
 r.get('/sedes', wrap(async (_req, res) => {
   const { rows } = await db.query(
     `SELECT s.id, s.nombre, s.direccion, s.telefono, s.hora_apertura, s.hora_cierre,
-       COALESCE(json_agg(json_build_object('id', c.id, 'nombre', c.nombre, 'tipo', c.tipo, 'precio_hora', c.precio_hora)
+       COALESCE(json_agg(json_build_object('id', c.id, 'nombre', c.nombre, 'tipo', c.tipo, 'precio_hora', c.precio_hora,
+         'con_franjas', EXISTS (SELECT 1 FROM tarifas t WHERE t.sede_id = s.id AND t.tipo = c.tipo),
+         'precio_desde', COALESCE((SELECT min(t.precio_hora) FROM tarifas t WHERE t.sede_id = s.id AND t.tipo = c.tipo), c.precio_hora),
+         'fotos', COALESCE((SELECT json_agg('/media/' || i.id ORDER BY i.orden, i.id) FROM imagenes i WHERE i.tipo = 'cancha' AND i.cancha_id = c.id), '[]'))
          ORDER BY c.nombre) FILTER (WHERE c.id IS NOT NULL), '[]') AS canchas
      FROM sedes s LEFT JOIN canchas c ON c.sede_id = s.id AND c.activa
      WHERE s.activa GROUP BY s.id ORDER BY s.nombre`

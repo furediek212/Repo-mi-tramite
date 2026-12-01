@@ -1,14 +1,13 @@
-// Página de inicio: contenido desde home.json + sedes desde la API
+// Página de inicio: contenido del panel (módulo Contenido) + sedes desde la API
 let cfg = {}, fotos = [], idx = 0;
 
 async function iniciar() {
-  try { cfg = await (await fetch('/home.json', { cache: 'no-cache' })).json(); } catch { cfg = {}; }
+  cfg = (await window.CONTENIDO_LISTO) || window.CONTENIDO || {};
   const nombre = cfg.nombre || 'Canchas de fútbol';
   document.title = `${nombre} · Reserva tu cancha`;
-  $('#marca').textContent = '⚽ ' + nombre;
   $('#pieNombre').textContent = nombre;
   if (cfg.eslogan) $('#eslogan').textContent = cfg.eslogan;
-  if (cfg.portada) $('#hero').style.backgroundImage = `url("${encodeURI(cfg.portada)}")`;
+  if (cfg.portada_url) $('#hero').style.backgroundImage = `url("${encodeURI(cfg.portada_url)}")`;
 
   fotos = Array.isArray(cfg.galeria) ? cfg.galeria : [];
   $('#galeria').classList.toggle('oculto', !fotos.length);
@@ -31,7 +30,7 @@ async function iniciar() {
   try {
     const { sedes } = await api('/api/public/sedes');
     $('#listaSedes').innerHTML = sedes.map((s) => {
-      const desde = (t) => { const p = s.canchas.filter((c) => c.tipo === t).map((c) => c.precio_hora); return p.length ? Math.min(...p) : null; };
+      const desde = (t) => { const p = s.canchas.filter((c) => c.tipo === t).map((c) => c.precio_desde ?? c.precio_hora); return p.length ? Math.min(...p) : null; };
       const f5 = desde('F5'), f8 = desde('F8');
       return `<div class="sede"><h3>${esc(s.nombre)}</h3>
         ${s.direccion ? `<div>📍 <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.direccion)}">${esc(s.direccion)}</a></div>` : ''}
