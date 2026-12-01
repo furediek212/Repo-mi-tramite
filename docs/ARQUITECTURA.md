@@ -1,6 +1,6 @@
 # Documento de arquitectura — Canchas Control
 
-**Versión 1.2 · Noviembre 2026**
+**Versión 1.3 · Diciembre 2026**
 
 ## 1. Propósito y alcance
 
@@ -8,7 +8,9 @@ Canchas Control es una plataforma web **multi-sede** para un negocio de canchas 
 
 - **Reservas** de clientes (web pública) y del personal (mostrador/teléfono), con agenda por sede y bloqueo de cruces.
 - **Confirmación manual** por el coordinador de cada sede, avisado por WhatsApp.
-- **Ventas** (punto de venta) e **inventario** por sede con kardex.
+- **Tarifas por franja** (precio y horario según sede, tipo de cancha, día y hora).
+- **Ventas** (punto de venta), **cobro de reservas** con caja unificada e **inventario** por sede con kardex.
+- **Contenido** editable: marca (nombre, logo, color), portada, galería, fotos por cancha y textos.
 - **Roles** de administrador y operador, con aislamiento por sede.
 - **Exportación a BI** (Power BI, Excel).
 
@@ -80,6 +82,7 @@ flowchart TB
 │   ├── auth.js              JWT, verificación contra la BD, requiereAdmin, sedeDe()
 │   ├── util.js              Validaciones, fechas locales, errores HTTP
 │   ├── routes/
+│   │   ├── contenido.js     Marca, textos, datos legales e imágenes (/api/contenido, /media/:id)
 │   │   ├── publico.js       API pública: sedes, disponibilidad, reservar, consultar, cancelar
 │   │   ├── auth.js          Login, perfil, cambio de contraseña
 │   │   ├── config.js        Sedes, canchas, usuarios, productos
@@ -90,11 +93,13 @@ flowchart TB
 │   │   └── bi.js            Exportación CSV/JSON
 │   └── services/
 │       ├── reservas.js      Crear reserva, disponibilidad, clientes, historial
+│       ├── tarifas.js       Precio por bloque de 30 min según franja; horarios cerrados
 │       └── whatsapp.js      Aviso al coordinador (Meta / prueba / desactivado)
 ├── db/
 │   ├── schema.sql           Esquema completo e idempotente (incluye migraciones y vistas BI)
 │   └── init.js              Aplica el esquema, crea el admin inicial y el rol BI; datos demo
 ├── public/                  Frontend estático (HTML, CSS, JS, imágenes, manifest PWA)
+│   └── js/tema.js           Aplica color y logo configurados en todas las páginas
 ├── test/api.test.js         Pruebas de integración contra PostgreSQL real
 ├── Dockerfile, docker-compose.yml, render.yaml
 └── docs/                    Documentación
@@ -113,6 +118,8 @@ erDiagram
   CLIENTES ||--o{ RESERVAS : hace
   RESERVAS ||--o{ RESERVAS_HISTORIAL : audita
   RESERVAS ||--o{ WHATSAPP_ENVIOS : notifica
+  SEDES ||--o{ TARIFAS : "define precios"
+  CANCHAS ||--o{ IMAGENES : "fotos de"
   PRODUCTOS ||--o{ INVENTARIO : "existe en"
   PRODUCTOS ||--o{ VENTA_ITEMS : "se vende en"
   VENTAS ||--|{ VENTA_ITEMS : contiene
@@ -162,7 +169,29 @@ erDiagram
     text estado
     numeric precio
     bool pagado
+    timestamptz pagado_en
+    text metodo_pago
     text origen
+  }
+  TARIFAS {
+    int id PK
+    int sede_id FK
+    text tipo "F5|F8"
+    smallint_array dias "1..7"
+    smallint min_inicio
+    smallint min_fin
+    numeric precio_hora
+  }
+  IMAGENES {
+    int id PK
+    text tipo "logo|portada|galeria|cancha"
+    int cancha_id FK
+    text mime
+    bytea datos
+  }
+  CONFIGURACION {
+    text clave PK
+    jsonb valor
   }
   RESERVAS_HISTORIAL {
     int id PK
@@ -235,6 +264,10 @@ erDiagram
 - `inicio` y `fin` son `TIMESTAMP` **sin zona**, en hora local de la sede (configurable con `APP_TZ`). Las marcas de auditoría (`creado_en`) son `TIMESTAMPTZ`.
 - El **catálogo de productos es global**; el **stock es por sede** (`inventario`). Crear un producto o una sede genera automáticamente las filas de inventario.
 - Precio y costo se **copian** en la reserva y en cada ítem vendido (los reportes históricos no cambian al subir las tarifas).
+- **Tarifas:** por sede y tipo de cancha, con días ISO y minutos del día (múltiplos de 30). Si un tipo tiene franjas, estas definen además el horario de atención de cada día; cada bloque de 30 min se cobra con su franja (`services/tarifas.js`). Sin franjas, aplica el horario de la sede y `canchas.precio_hora`.
+- **Imágenes en la base** (`BYTEA`): sobreviven al disco efímero del PaaS y entran en los respaldos; se sirven en `/media/:id` con caché inmutable (cada imagen nueva tiene id nuevo). Se valida el tipo real por sus bytes (JPG/PNG/WEBP; SVG rechazado) y el navegador las comprime antes de subirlas.
+- **Configuración** (`configuracion`, clave `contenido`) en JSONB; `public/home.json` queda como valores por defecto.
+- **Cobro de reservas:** `pagado_en` y `metodo_pago` permiten cuadrar caja por día de cobro y método, junto con las ventas de productos.
 - Nada operativo se borra: las ventas se **anulan** (con movimiento de devolución), los usuarios, canchas y productos se **desactivan**.
 
 **Estados de una reserva:**
@@ -361,11 +394,16 @@ Todas las respuestas son JSON (salvo CSV en BI). Errores: `{"error": "mensaje"}`
 | `PUT /api/inventario/minimo` | Admin | Stock mínimo por sede |
 | `GET/POST /api/ventas` · `POST /api/ventas/:id/anular` | Empleado · anular: admin | Punto de venta |
 | `GET /api/dashboard?fecha&sede_id` | Empleado | Indicadores del día |
+| `GET /api/tarifas?sede_id` · `POST/PUT/DELETE /api/tarifas` | Lectura: empleado (su sede) · escritura: admin | Tarifas por franja (valida cruces y horario de la sede) |
+| `GET /api/ventas/resumen?desde&hasta&sede_id` | Empleado (su sede) | Caja: productos + canchas, por método, reservas por cobrar y cobradas |
+| `GET /api/public/contenido` | Público | Marca, textos, galería y datos legales |
+| `GET /media/:id` | Público | Imagen (caché inmutable) |
+| `GET/PUT /api/contenido` · `POST /api/contenido/imagenes?tipo` · `PUT/DELETE /api/contenido/imagenes/:id` | Admin | Edición de contenido e imágenes (cuerpo = archivo, máx. 3 MB) |
 | `GET /api/bi` · `GET /api/bi/:dataset?format=csv&desde&hasta&sede_id` | Admin o `BI_API_KEY` | reservas, ventas, inventario, movimientos, canchas, historial |
 
 ## 10. Capa de BI
 
-Vistas en el esquema `bi`, planas y con nombres legibles, pensadas para Power BI: `bi.reservas`, `bi.ventas_detalle` (incluye margen), `bi.inventario_actual` (incluye valor a costo), `bi.movimientos_inventario`, `bi.canchas` y `bi.reservas_historial`.
+Vistas en el esquema `bi`, planas y con nombres legibles, pensadas para Power BI: `bi.reservas`, `bi.ventas_detalle` (incluye margen), `bi.inventario_actual` (incluye valor a costo), `bi.movimientos_inventario`, `bi.canchas`, `bi.reservas_historial` y `bi.ingresos` (productos y canchas cobradas en una sola tabla, con método de pago). `bi.reservas` incluye fecha y método de cobro.
 
 Dos vías de acceso: **conexión directa** con el rol `powerbi_reader` (solo `SELECT` sobre `bi`) o **HTTP** (`/api/bi`) en CSV/JSON con API key. Las vistas aíslan a los reportes de los cambios internos de las tablas.
 
@@ -404,6 +442,8 @@ flowchart LR
 | 6 | JWT + verificación en BD por petición | Sesiones en servidor, JWT puro | Sin estado de sesión y con revocación inmediata (costo: 1 consulta por petición) |
 | 7 | Confirmación manual por el coordinador vía WhatsApp | Verificación OTP al cliente | Decisión del negocio: contacto humano y control de cada reserva |
 | 8 | Vistas `bi.*` | Exponer tablas | Contrato estable para reportes y permisos mínimos |
+| 9 | Tarifas por sede y tipo de cancha (no por cancha) | Precio por cancha individual | Refleja cómo se cobra en la práctica y simplifica la configuración |
+| 10 | Imágenes en PostgreSQL | Disco del servidor, almacenamiento S3 | Sin servicios extra ni pérdida en reinicios; volumen bajo (fotos comprimidas) |
 
 ## 14. Límites conocidos y evolución
 
@@ -417,3 +457,5 @@ flowchart LR
 | Sin conexión | Requiere internet | Service worker con caché y página offline |
 | Borrado de datos personales | Manual en la BD | Función de anonimización en el panel |
 | Cuentas de clientes | No existen (código + celular) | Historial y favoritos si el negocio lo requiere |
+| Festivos | Se cobran como su día de la semana | Calendario de festivos con su propia tarifa |
+| Imágenes | En la base (hasta 3 MB c/u, comprimidas) | Almacenamiento de objetos (S3/R2) si el volumen crece mucho |

@@ -1,6 +1,6 @@
 # Manual de usuario — Canchas Control
 
-**Versión 1.2 · Noviembre 2026**
+**Versión 1.3 · Diciembre 2026**
 
 Este manual tiene dos partes:
 
@@ -35,10 +35,12 @@ Abre la dirección de la cancha en el celular (te la comparten por WhatsApp, Ins
 |---|---|---|
 | <img src="img/cliente-03-cancha.jpg" width="230"> | <img src="img/cliente-04-horarios.jpg" width="230"> | <img src="img/cliente-05-datos.jpg" width="230"> |
 
-1. **Elige la sede** y, si quieres, filtra por **Fútbol 5** o **Fútbol 8**. Toca la **cancha** (ves el precio por hora).
+1. **Elige la sede** y, si quieres, filtra por **Fútbol 5** o **Fútbol 8**. Toca la **cancha** (ves el precio por hora o "desde", y sus fotos).
 2. **Elige la fecha** (hasta 60 días adelante) y la **duración** (1 a 3 horas).
-3. **Toca una hora libre.** Las tachadas ya están ocupadas o ya pasaron. La página baja sola a tus datos.
-4. Revisa el **resumen** (sede, cancha, día, hora y total).
+3. **Toca una hora libre.** Las tachadas ya están ocupadas o ya pasaron. Si el precio cambia según la hora (ej. más caro en la noche o el fin de semana), lo ves debajo de cada hora. La página baja sola a tus datos.
+4. Revisa el **resumen** (sede, cancha, día, hora y **total**, calculado con el precio de cada franja).
+
+<img src="img/cliente-08-precios-franja.jpg" width="240">
 5. Escribe tu **nombre** y tu **celular**. El email es opcional.
 6. Marca la casilla de **autorización de datos** (es obligatoria; puedes leer la política en el enlace).
 7. Toca **Reservar**.
@@ -140,6 +142,8 @@ Cada vez que un cliente reserva en la web **te llega un WhatsApp** con sede, cli
 - Cambia de día con **◀ ▶**, el calendario o **Hoy**.
 - En el celular ves **una cancha a la vez**: cámbiala con los botones de arriba (Cancha 1 · F5, Cancha 2 · F5…). En computador se ven todas.
 - Cada bloque de color es una reserva: amarillo = pendiente, azul = confirmada, verde = completada. 💵 = pagada.
+- Las horas **rayadas en gris** están fuera del horario de atención de ese tipo de cancha ese día (no se pueden reservar).
+- Al pasar el dedo o el mouse por un espacio libre ves el precio por hora de esa franja.
 - Debajo está el **listado del día** con hora, cancha, cliente, estado, precio, pago y código.
 
 **Gestionar una reserva:** tócala para abrir el detalle (imagen de B.2). Desde ahí puedes:
@@ -148,7 +152,8 @@ Cada vez que un cliente reserva en la web **te llega un WhatsApp** con sede, cli
 |---|---|
 | **Confirmar** | El cliente confirmó. |
 | **💬 Enviar confirmación por WhatsApp** | Para escribirle con el mensaje listo. |
-| **💵 Marcar pagada / sin pagar** | Al recibir el pago de la cancha. |
+| **💵 Cobrar** | Al recibir el pago de la cancha: eliges el método (efectivo, tarjeta, transferencia/Nequi/Daviplata u otro). Cuenta en la caja del día. |
+| **Anular cobro** | Si se marcó pagada por error (sale de la caja). |
 | **Marcar jugada** | Al terminar el partido. |
 | **No asistió** | No llegó nadie. |
 | **Cancelar** | Se cae la reserva (libera la cancha). |
@@ -161,7 +166,8 @@ Cada vez que un cliente reserva en la web **te llega un WhatsApp** con sede, cli
 
 1. En **Reservas**, toca **+ Nueva reserva**, o toca un **espacio vacío** de la agenda (se llenan solos la cancha y la hora).
 2. Completa cancha, fecha, hora, duración, **nombre** y **celular** del cliente.
-3. Elige el origen (**Mostrador** o **Teléfono / WhatsApp**) y marca **Ya pagó** si corresponde.
+3. Elige el origen (**Mostrador** o **Teléfono / WhatsApp**). Si ya pagó, marca **Ya pagó** y elige el **método de pago**.
+   El precio se calcula solo según la tarifa de la franja horaria.
 4. Toca **Reservar**. Queda **confirmada** de una vez.
 
 Si el horario se cruza con otra reserva, el sistema no te deja guardarla y te avisa.
@@ -179,7 +185,19 @@ Si el horario se cruza con otra reserva, el sistema no te deja guardarla y te av
 3. Ajusta las cantidades si hace falta (0 lo quita), elige el **método de pago** (efectivo, tarjeta, transferencia/Nequi/Daviplata u otro) y toca **Cobrar**.
 4. **El inventario se descuenta automáticamente.** No registres salida por las ventas.
 
-Debajo ves las **ventas del día** con hora, productos, pago, vendedor y total. Si te equivocas en una venta, pide al administrador que la **anule**: el stock se devuelve solo.
+Si te equivocas en una venta, pide al administrador que la **anule**: el stock se devuelve solo.
+
+**Caja del día (productos + canchas)**
+
+| Cobrar una reserva | Caja del día |
+|---|---|
+| <img src="img/operador-15-cobrar-reserva.jpg" width="240"> | <img src="img/operador-16-caja.jpg" width="240"> |
+
+Debajo del punto de venta está la caja del día:
+- **Productos**, **Canchas** y **Total del día**.
+- **Caja por método de pago**, para cuadrar el efectivo y las transferencias al cierre.
+- **Reservas por cobrar:** las reservas del día que aún no han pagado. Toca **💵 Cobrar**, elige el método y listo.
+- **Reservas cobradas** y, al final, las **ventas de productos** del día.
 
 > Un producto sin stock aparece deshabilitado. Si sí lo tienes, falta registrar su **entrada** en Inventario.
 

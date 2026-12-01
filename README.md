@@ -104,7 +104,11 @@ npm test
 
 ---
 
-## 4. Página de inicio: tus fotos y textos
+## 4. Página de inicio, logo, color y fotos
+
+**Desde la versión 1.3 todo se edita en el panel → pestaña *Contenido*** (logo, color principal, portada, galería, fotos de cada cancha, textos, redes y datos legales); ver el [Manual del administrador](docs/MANUAL-ADMINISTRADOR.md#4-contenido-marca-fotos-y-política-de-datos). Lo que sigue describe los valores por defecto de `public/home.json`, que se usan mientras no se configure nada en el panel.
+
+### Valores por defecto (opcional)
 
 Todo se cambia sin programar, en dos lugares:
 
