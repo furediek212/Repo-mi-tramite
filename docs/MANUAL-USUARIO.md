@@ -193,8 +193,8 @@ Si te equivocas en una venta, pide al administrador que la **anule**: el stock s
 |---|---|
 | <img src="img/operador-15-cobrar-reserva.jpg" width="240"> | <img src="img/operador-16-caja.jpg" width="240"> |
 
-Debajo del punto de venta está la caja del día:
-- **Productos**, **Canchas** y **Total del día**.
+Debajo del punto de venta están las **ventas realizadas**. Elige el periodo con **Desde** y **Hasta** o con un atajo (*Hoy*, *Ayer*, *Últimos 7 días*, *Últimos 30 días*, *Este mes*, *Mes anterior*); por defecto muestra hoy. Verás:
+- **Productos**, **Canchas** y **Total** del periodo, y si elegiste varios días, los **ingresos de cada día**.
 - **Caja por método de pago**, para cuadrar el efectivo y las transferencias al cierre.
 - **Reservas por cobrar:** las reservas del día que aún no han pagado. Toca **💵 Cobrar**, elige el método y listo.
 - **Reservas cobradas** y, al final, las **ventas de productos** del día.

@@ -204,17 +204,18 @@ Todo se edita en la pestaña **Contenido** del panel (en el celular: **Más → 
 <img src="img/admin-01-inicio.jpg" width="820">
 
 - **Selector de sede** (arriba): *Todas las sedes* o una en particular. Filtra todas las pestañas.
-- **Inicio:** reservas por confirmar de todas las sedes, reservas activas, horas reservadas, ingreso por canchas, ventas de productos, comparativo por sede, más vendidos y stock bajo el mínimo.
+- **Inicio:** reservas por confirmar de todas las sedes y, para el **rango de fechas** elegido (Desde/Hasta o atajos como *Últimos 7 días* o *Este mes*), reservas activas, horas reservadas, ingreso por canchas, ventas de productos, comparativo por sede, más vendidos y stock bajo el mínimo.
 - **Reservas:** agenda por sede (si eliges *Todas*, muestra la primera sede; cambia con el selector).
 - **Historial:** en el detalle de cada reserva, *Historial de cambios* muestra quién la creó, confirmó, canceló o cobró (y con qué método). También está disponible para Power BI.
 
 ### 5.1 Caja del día: productos y canchas
 
-La pestaña **Ventas** muestra, para el día elegido (y la sede elegida o todas):
+La pestaña **Ventas** muestra las ventas del **rango de fechas** elegido (y la sede elegida o todas). Arriba eliges **Desde** y **Hasta**, o un atajo: *Hoy*, *Ayer*, *Últimos 7 días*, *Últimos 30 días*, *Este mes* o *Mes anterior* (máximo un año). El mismo rango se usa en **Inicio**.
 
 <img src="img/admin-12-caja.jpg" width="820">
 
-- **Productos**, **Canchas** (reservas cobradas ese día) y **Total del día**.
+- **Productos**, **Canchas** (reservas cobradas en el periodo) y **Total del periodo**.
+- **Ingresos por día** (cuando el rango tiene más de un día): productos, canchas y total de cada día, con la suma al final.
 - **Caja por método de pago:** efectivo, tarjeta, transferencia/Nequi/Daviplata y otro, separando productos y canchas. Sirve para cuadrar la caja al cierre.
 - **Reservas por cobrar:** reservas del día aún sin pagar, con botón **💵 Cobrar** (pide el método de pago).
 - **Reservas cobradas:** hora del cobro, reserva, cliente, método y valor.

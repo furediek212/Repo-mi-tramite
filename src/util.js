@@ -31,6 +31,14 @@ function validarHora(h) {
   if (!reHora.test(h || '')) throw new HttpError(400, 'hora inválida (HH:00 o HH:30)');
   return h;
 }
+/** Rango de fechas validado: { desde, hasta } con hasta >= desde y máximo maxDias días. */
+function validarRango(desde, hasta, { maxDias = 366 } = {}) {
+  const d = validarFecha(desde, 'desde');
+  const h = validarFecha(hasta || d, 'hasta');
+  if (h < d) throw new HttpError(400, 'La fecha final no puede ser anterior a la inicial');
+  if ((Date.parse(h) - Date.parse(d)) / 86400000 + 1 > maxDias) throw new HttpError(400, `El rango máximo es de ${maxDias} días`);
+  return { desde: d, hasta: h };
+}
 function sumarHoras(fecha, hora, horas) {
   const [H, M] = hora.split(':').map(Number);
   const d = new Date(`${fecha}T00:00:00Z`);
@@ -66,6 +74,6 @@ function texto(v, campo, { requerido = true, max = 200 } = {}) {
 }
 
 module.exports = {
-  HttpError, wrap, ahoraLocal, validarFecha, validarHora, sumarHoras, minutosDelDia,
+  HttpError, wrap, ahoraLocal, validarFecha, validarRango, validarHora, sumarHoras, minutosDelDia,
   codigoReserva, entero, numero, texto, TZ,
 };

@@ -51,6 +51,7 @@ async function iniciar() {
   document.querySelectorAll('.solo-admin').forEach((el) => el.classList.toggle('oculto', !esAdmin()));
   ui.sedes = await api('/api/sedes');
   ui.fecha = hoyLocal();
+  ui.rango = { desde: ui.fecha, hasta: ui.fecha };
   const sel = $('#selSede');
   sel.innerHTML = (esAdmin() ? '<option value="">Todas las sedes</option>' : '') + ui.sedes.map((s) => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('');
   sel.disabled = !esAdmin();
@@ -120,7 +121,7 @@ async function render() {
 const esMovil = () => window.matchMedia('(max-width: 700px)').matches;
 /** En celular las tablas se muestran como tarjetas: cada celda toma su título de la cabecera. */
 function prepararTablas(cont) {
-  cont.querySelectorAll('.tabla-scroll table').forEach((t) => {
+  cont.querySelectorAll('.tabla-scroll table:not(.no-resp)').forEach((t) => {
     t.classList.add('resp');
     const cab = [...(t.rows[0]?.cells || [])].map((c) => (c.tagName === 'TH' ? c.textContent.trim() : ''));
     [...t.rows].forEach((tr) => { [...tr.cells].forEach((td, i) => { if (td.tagName === 'TD' && !td.hasAttribute('data-label')) td.dataset.label = td.colSpan > 1 ? '' : (cab[i] || ''); }); });
@@ -136,6 +137,44 @@ function selectorFecha(id = 'selFecha') {
     <button class="sec chico" data-dia="-1">◀</button><input type="date" id="${id}" value="${ui.fecha}" style="width:auto">
     <button class="sec chico" data-dia="1">▶</button><button class="sec chico" data-dia="0">Hoy</button></div></div>`;
 }
+// ---------- Rango de fechas (Inicio y Ventas) ----------
+const ATAJOS_RANGO = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días'], ['mes', 'Este mes'], ['mesant', 'Mes anterior']];
+function rangoDeAtajo(k) {
+  const h = hoyLocal(); const inicioMes = h.slice(0, 8) + '01';
+  switch (k) {
+    case 'hoy': return { desde: h, hasta: h };
+    case 'ayer': { const a = sumarDias(h, -1); return { desde: a, hasta: a }; }
+    case '7': return { desde: sumarDias(h, -6), hasta: h };
+    case '30': return { desde: sumarDias(h, -29), hasta: h };
+    case 'mes': return { desde: inicioMes, hasta: h };
+    case 'mesant': { const fin = sumarDias(inicioMes, -1); return { desde: fin.slice(0, 8) + '01', hasta: fin }; }
+    default: return ui.rango;
+  }
+}
+const fechaCorta = (f) => new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: f.slice(0, 4) === hoyLocal().slice(0, 4) ? undefined : 'numeric' });
+const unDia = () => ui.rango.desde === ui.rango.hasta;
+const textoRango = () => (unDia() ? fechaLarga(ui.rango.desde) : `${fechaCorta(ui.rango.desde)} al ${fechaCorta(ui.rango.hasta)}`);
+const qsRango = () => `desde=${ui.rango.desde}&hasta=${ui.rango.hasta}`;
+function selectorRango() {
+  const activo = ATAJOS_RANGO.find(([k]) => { const r = rangoDeAtajo(k); return r.desde === ui.rango.desde && r.hasta === ui.rango.hasta; })?.[0];
+  return `<div class="tarjeta rango">
+    <div class="rango-fechas">
+      <div><label for="rDesde">Desde</label><input type="date" id="rDesde" value="${ui.rango.desde}"></div>
+      <div><label for="rHasta">Hasta</label><input type="date" id="rHasta" value="${ui.rango.hasta}"></div>
+    </div>
+    <div class="opciones rango-atajos">${ATAJOS_RANGO.map(([k, t]) => `<button class="opcion chico ${k === activo ? 'sel' : ''}" data-rango="${k}">${t}</button>`).join('')}</div>
+  </div>`;
+}
+function enlazarRango(cont) {
+  const aplicar = (r) => {
+    if (r.hasta < r.desde) r = { desde: r.hasta, hasta: r.desde };
+    ui.rango = r; render();
+  };
+  cont.querySelector('#rDesde').onchange = (e) => { if (e.target.value) aplicar({ desde: e.target.value, hasta: ui.rango.hasta }); };
+  cont.querySelector('#rHasta').onchange = (e) => { if (e.target.value) aplicar({ desde: ui.rango.desde, hasta: e.target.value }); };
+  cont.querySelectorAll('[data-rango]').forEach((b) => { b.onclick = () => aplicar(rangoDeAtajo(b.dataset.rango)); });
+}
+
 function enlazarFecha(cont) {
   cont.querySelector('#selFecha').onchange = (e) => { ui.fecha = e.target.value || hoyLocal(); render(); };
   cont.querySelectorAll('[data-dia]').forEach((b) => { b.onclick = () => { const n = Number(b.dataset.dia); ui.fecha = n ? sumarDias(ui.fecha, n) : hoyLocal(); render(); }; });
@@ -160,9 +199,10 @@ const VISTAS = {};
 
 // ---------- Inicio ----------
 VISTAS.inicio = async (cont) => {
-  const [d, porConfirmar] = await Promise.all([api(`/api/dashboard?fecha=${ui.fecha}&${qsSede()}`), api(`/api/reservas/por-confirmar?${qsSede()}`)]);
+  const [d, porConfirmar] = await Promise.all([api(`/api/dashboard?${qsRango()}&${qsSede()}`), api(`/api/reservas/por-confirmar?${qsSede()}`)]);
   cont.innerHTML = `${tarjetaPorConfirmar(porConfirmar)}
-    <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
+    ${selectorRango()}
+    <h3 class="titulo-rango">📊 Resumen · ${textoRango()}</h3>
     <div class="kpis">
       <div class="kpi"><div class="t">Reservas activas</div><div class="v">${d.reservas.activas}</div></div>
       <div class="kpi"><div class="t">Pendientes por confirmar</div><div class="v">${d.reservas.pendientes}</div></div>
@@ -173,10 +213,10 @@ VISTAS.inicio = async (cont) => {
     <div class="fila" style="align-items:start">
       <div class="tarjeta"><h3>Por sede</h3><table><tr><th>Sede</th><th class="num">Reservas</th><th class="num">Canchas</th><th class="num">Productos</th></tr>
         ${d.por_sede.map((s) => `<tr><td>${esc(s.nombre)}</td><td class="num">${s.reservas}</td><td class="num">${dinero(s.ingreso_canchas)}</td><td class="num">${dinero(s.ventas)}</td></tr>`).join('')}</table></div>
-      <div class="tarjeta"><h3>Más vendidos</h3>${d.top_productos.length ? `<table>${d.top_productos.map((p) => `<tr><td>${esc(p.nombre)}</td><td class="num">${p.unidades} u.</td><td class="num">${dinero(p.total)}</td></tr>`).join('')}</table>` : '<p class="suave">Sin ventas este día.</p>'}</div>
+      <div class="tarjeta"><h3>Más vendidos</h3>${d.top_productos.length ? `<table>${d.top_productos.map((p) => `<tr><td>${esc(p.nombre)}</td><td class="num">${p.unidades} u.</td><td class="num">${dinero(p.total)}</td></tr>`).join('')}</table>` : `<p class="suave">Sin ventas ${unDia() ? 'este día' : 'en este periodo'}.</p>`}</div>
       <div class="tarjeta"><h3>⚠️ Stock bajo el mínimo</h3>${d.bajo_minimo.length ? `<table>${d.bajo_minimo.map((p) => `<tr><td>${esc(p.nombre)}<br><small class="suave">${esc(p.sede)}</small></td><td class="num"><b>${p.stock}</b> / mín ${p.stock_minimo}</td></tr>`).join('')}</table>` : '<p class="suave">Todo en orden.</p>'}</div>
     </div>`;
-  enlazarFecha(cont);
+  enlazarRango(cont);
   enlazarPorConfirmar(cont, porConfirmar);
 };
 
@@ -333,10 +373,10 @@ function cobrarReserva(r) {
 const carrito = new Map();
 VISTAS.ventas = async (cont) => {
   if (!ui.sedeId) {
-    cont.innerHTML = `<div class="fila" style="margin-bottom:12px">${selectorFecha()}</div>
+    cont.innerHTML = `${selectorRango()}
       <div id="resumenCaja"></div>
       <div class="aviso info">Para registrar ventas de productos elige una sede en la parte superior.</div><div id="listaVentas"></div>`;
-    enlazarFecha(cont);
+    enlazarRango(cont);
     await pintarResumenCaja($('#resumenCaja'));
     return pintarVentas($('#listaVentas'));
   }
@@ -362,10 +402,10 @@ VISTAS.ventas = async (cont) => {
         <div class="acciones" style="display:flex;gap:8px;margin-top:12px"><button class="sec" id="vVaciar">Vaciar</button><button id="vCobrar" style="flex:1">Cobrar ${dinero(total)}</button></div>`
         : '<p class="suave">Toca un producto para agregarlo.</p>'}
     </div></div>
-    <div class="fila" style="margin-bottom:12px">${selectorFecha()}</div><div id="resumenCaja"></div><div id="listaVentas"></div>
+    <h3 class="titulo-rango" style="margin-top:6px">💰 Ventas realizadas</h3>${selectorRango()}<div id="resumenCaja"></div><div id="listaVentas"></div>
     ${carrito.size ? `<div class="barra-cobro"><span class="total">🛒 ${[...carrito.values()].reduce((a, b) => a + b, 0)} · ${dinero(total)}</span>
       <button id="vIrCarrito">Ver y cobrar</button></div>` : ''}`;
-  enlazarFecha(cont);
+  enlazarRango(cont);
   if (carrito.size) $('#vIrCarrito').onclick = () => $('#carritoCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   $('#buscarProd').oninput = (e) => { const q = e.target.value.toLowerCase(); cont.querySelectorAll('[data-n]').forEach((b) => b.classList.toggle('oculto', !b.dataset.n.includes(q))); };
   cont.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => {
@@ -391,36 +431,41 @@ VISTAS.ventas = async (cont) => {
 
 /** Caja del día: productos + reservas de cancha cobradas, desglose por método y reservas por cobrar */
 async function pintarResumenCaja(el) {
-  const r = await api(`/api/ventas/resumen?desde=${ui.fecha}&${qsSede()}`);
+  const r = await api(`/api/ventas/resumen?${qsRango()}&${qsSede()}`);
   const varias = !ui.sedeId;
-  el.innerHTML = `<div class="kpis">
+  const periodo = unDia() ? 'del día' : 'del periodo';
+  const cuando = (ts) => (unDia() ? horaDe(ts) : fechaHora(ts));
+  el.innerHTML = `<p class="suave" style="margin:-4px 0 10px">${textoRango()}${varias ? ' · todas las sedes' : ' · ' + esc(nombreSede(ui.sedeId))}</p><div class="kpis">
       <div class="kpi"><div class="t">🛒 Productos (${r.productos.ventas} ventas)</div><div class="v">${dinero(r.productos.total)}</div></div>
       <div class="kpi"><div class="t">⚽ Canchas (${r.canchas.reservas} cobradas)</div><div class="v">${dinero(r.canchas.total)}</div></div>
-      <div class="kpi" style="border-color:var(--verde)"><div class="t">💰 Total del día</div><div class="v" style="color:var(--verde-osc)">${dinero(r.total)}</div></div>
+      <div class="kpi" style="border-color:var(--verde)"><div class="t">💰 Total ${periodo}</div><div class="v" style="color:var(--verde-osc)">${dinero(r.total)}</div></div>
     </div>
-    ${r.por_metodo.length ? `<div class="tarjeta tabla-scroll"><h3>Caja por método de pago</h3><table><tr><th>Método</th><th class="num">Productos</th><th class="num">Canchas</th><th class="num">Total</th></tr>
-      ${r.por_metodo.map((m) => `<tr><td class="titulo-celda" data-label="">${esc(nombreMetodo(m.metodo_pago))}</td><td class="num">${dinero(m.productos)}</td><td class="num">${dinero(m.canchas)}</td><td class="num"><b>${dinero(m.total)}</b></td></tr>`).join('')}</table></div>` : ''}
+    ${!unDia() ? `<div class="tarjeta tabla-scroll"><h3>📅 Ingresos por día</h3><table class="no-resp compacta"><tr><th>Fecha</th><th class="num">Productos</th><th class="num">Canchas</th><th class="num">Total</th></tr>
+      ${r.por_dia.map((x) => `<tr${x.total ? '' : ' class="dia-vacio"'}><td>${esc(new Date(x.fecha + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td class="num">${dinero(x.productos)}</td><td class="num">${dinero(x.canchas)}</td><td class="num"><b>${dinero(x.total)}</b></td></tr>`).join('')}
+      <tr><th>Total</th><th class="num">${dinero(r.productos.total)}</th><th class="num">${dinero(r.canchas.total)}</th><th class="num">${dinero(r.total)}</th></tr></table></div>` : ''}
+    ${r.por_metodo.length ? `<div class="tarjeta tabla-scroll"><h3>Caja por método de pago</h3><table class="no-resp compacta"><tr><th>Método</th><th class="num">Productos</th><th class="num">Canchas</th><th class="num">Total</th></tr>
+      ${r.por_metodo.map((m) => `<tr><td>${esc(nombreMetodo(m.metodo_pago).replace(' / Nequi / Daviplata', ''))}</td><td class="num">${dinero(m.productos)}</td><td class="num">${dinero(m.canchas)}</td><td class="num"><b>${dinero(m.total)}</b></td></tr>`).join('')}</table></div>` : ''}
     <div class="tarjeta tabla-scroll"><h3>⚽ Reservas por cobrar (${r.reservas_por_cobrar.length})</h3>
-      ${r.reservas_por_cobrar.length ? `<table><tr><th>Hora</th>${varias ? '<th>Sede</th>' : ''}<th>Cancha</th><th>Cliente</th><th>Estado</th><th class="num">Valor</th><th></th></tr>
-      ${r.reservas_por_cobrar.map((x) => `<tr><td>${hora(x.inicio)}–${hora(x.fin)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)}</td>
+      ${r.reservas_por_cobrar.length ? `<table><tr><th>${unDia() ? 'Hora' : 'Partido'}</th>${varias ? '<th>Sede</th>' : ''}<th>Cancha</th><th>Cliente</th><th>Estado</th><th class="num">Valor</th><th></th></tr>
+      ${r.reservas_por_cobrar.map((x) => `<tr><td>${unDia() ? '' : esc(fechaCorta(x.inicio.slice(0, 10))) + ' · '}${hora(x.inicio)}–${hora(x.fin)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)}</td>
         <td class="titulo-celda" data-label="">${esc(x.cliente)}</td><td>${estadoTag(x.estado)}</td><td class="num">${dinero(x.precio)}</td>
         <td class="acciones-celda" data-label=""><button class="chico" data-cobrar="${x.id}">💵 Cobrar</button></td></tr>`).join('')}</table>`
-        : '<p class="suave">No hay reservas pendientes de cobro para este día.</p>'}</div>
+        : `<p class="suave">No hay reservas pendientes de cobro ${unDia() ? 'para este día' : 'en este periodo'}.</p>`}</div>
     <div class="tarjeta tabla-scroll"><h3>✅ Reservas cobradas (${r.reservas_cobradas.length} · ${dinero(r.canchas.total)})</h3>
       ${r.reservas_cobradas.length ? `<table><tr><th>Cobro</th>${varias ? '<th>Sede</th>' : ''}<th>Reserva</th><th>Cliente</th><th>Pago</th><th class="num">Valor</th></tr>
-      ${r.reservas_cobradas.map((x) => `<tr><td>${horaDe(x.pagado_en)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)} · ${fechaLarga(x.inicio)} ${hora(x.inicio)}</td>
+      ${r.reservas_cobradas.map((x) => `<tr><td>${cuando(x.pagado_en)}</td>${varias ? `<td>${esc(x.sede)}</td>` : ''}<td>${esc(x.cancha)} · ${fechaLarga(x.inicio)} ${hora(x.inicio)}</td>
         <td class="titulo-celda" data-label="">${esc(x.cliente)}</td><td>${esc(nombreMetodo(x.metodo_pago))}</td><td class="num">${dinero(x.precio)}</td></tr>`).join('')}</table>`
-        : '<p class="suave">Aún no se han cobrado reservas este día.</p>'}</div>`;
+        : `<p class="suave">No se cobraron reservas ${unDia() ? 'este día' : 'en este periodo'}.</p>`}</div>`;
   prepararTablas(el);
   el.querySelectorAll('[data-cobrar]').forEach((b) => { b.onclick = () => cobrarReserva(r.reservas_por_cobrar.find((x) => x.id === Number(b.dataset.cobrar))); });
 }
 
 async function pintarVentas(el) {
-  const ventas = await api(`/api/ventas?desde=${ui.fecha}&${qsSede()}`);
+  const ventas = await api(`/api/ventas?${qsRango()}&${qsSede()}`);
   const validas = ventas.filter((v) => !v.anulada);
-  el.innerHTML = `<div class="tarjeta tabla-scroll"><h3>🛒 Ventas de productos del ${fechaLarga(ui.fecha)} · ${validas.length} · ${dinero(validas.reduce((s, v) => s + v.total, 0))}</h3>
-    <table><tr><th>#</th><th>Hora</th>${ui.sedeId ? '' : '<th>Sede</th>'}<th>Productos</th><th>Pago</th><th>Vendedor</th><th class="num">Total</th>${esAdmin() ? '<th></th>' : ''}</tr>
-    ${ventas.map((v) => `<tr style="${v.anulada ? 'text-decoration:line-through;color:#94a3b8' : ''}"><td>${v.id}</td><td>${horaDe(v.creado_en)}</td>
+  el.innerHTML = `<div class="tarjeta tabla-scroll"><h3>🛒 Ventas de productos · ${textoRango()} · ${validas.length} · ${dinero(validas.reduce((s, v) => s + v.total, 0))}</h3>
+    <table><tr><th>#</th><th>${unDia() ? 'Hora' : 'Fecha'}</th>${ui.sedeId ? '' : '<th>Sede</th>'}<th>Productos</th><th>Pago</th><th>Vendedor</th><th class="num">Total</th>${esAdmin() ? '<th></th>' : ''}</tr>
+    ${ventas.map((v) => `<tr style="${v.anulada ? 'text-decoration:line-through;color:#94a3b8' : ''}"><td>${v.id}</td><td>${unDia() ? horaDe(v.creado_en) : fechaHora(v.creado_en)}</td>
       ${ui.sedeId ? '' : `<td>${esc(v.sede)}</td>`}<td>${v.items.map((i) => `${i.cantidad}× ${esc(i.producto)}`).join(', ')}</td><td>${esc(v.metodo_pago)}</td>
       <td>${esc(v.vendedor)}</td><td class="num">${dinero(v.total)}</td>
       ${esAdmin() ? `<td>${v.anulada ? 'Anulada' : `<button class="sec chico" data-anular="${v.id}">Anular</button>`}</td>` : ''}</tr>`).join('') || '<tr><td colspan="8" class="suave">Sin ventas.</td></tr>'}

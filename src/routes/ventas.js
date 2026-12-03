@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { wrap, HttpError, entero, validarFecha, ahoraLocal } = require('../util');
+const { wrap, HttpError, entero, validarRango, ahoraLocal } = require('../util');
 const { sedeDe, requiereAdmin } = require('../auth');
 const { moverStock } = require('./inventario');
 
@@ -59,8 +59,7 @@ r.post('/', wrap(async (req, res) => {
 
 r.get('/', wrap(async (req, res) => {
   const sede = sedeDe(req, req.query.sede_id);
-  const desde = validarFecha(req.query.desde || ahoraLocal().fecha, 'desde');
-  const hasta = validarFecha(req.query.hasta || desde, 'hasta');
+  const { desde, hasta } = validarRango(req.query.desde || ahoraLocal().fecha, req.query.hasta);
   const { rows } = await db.query(
     `SELECT v.*, s.nombre AS sede, u.nombre AS vendedor,
        json_agg(json_build_object('producto', p.nombre, 'cantidad', vi.cantidad, 'subtotal', vi.subtotal) ORDER BY vi.id) AS items
@@ -76,9 +75,8 @@ r.get('/', wrap(async (req, res) => {
 // Resumen de ingresos: productos + reservas de cancha cobradas, por método de pago, y reservas por cobrar.
 r.get('/resumen', wrap(async (req, res) => {
   const sede = sedeDe(req, req.query.sede_id);
-  const desde = validarFecha(req.query.desde || ahoraLocal().fecha, 'desde');
-  const hasta = validarFecha(req.query.hasta || desde, 'hasta');
-  const [prod, canchas, cobradas, porCobrar] = await Promise.all([
+  const { desde, hasta } = validarRango(req.query.desde || ahoraLocal().fecha, req.query.hasta);
+  const [prod, canchas, cobradas, porCobrar, porDia] = await Promise.all([
     db.query(`SELECT metodo_pago, count(*)::int AS n, COALESCE(sum(total), 0) AS total FROM ventas
               WHERE NOT anulada AND creado_en >= $1::date AND creado_en < ($2::date + 1) AND ($3::int IS NULL OR sede_id = $3)
               GROUP BY metodo_pago`, [desde, hasta, sede]),
@@ -97,6 +95,13 @@ r.get('/resumen', wrap(async (req, res) => {
               WHERE NOT r.pagado AND r.estado IN ('pendiente','confirmada','completada')
                 AND r.inicio >= $1::date AND r.inicio < ($2::date + 1) AND ($3::int IS NULL OR c.sede_id = $3)
               ORDER BY r.inicio LIMIT 500`, [desde, hasta, sede]),
+    // Ingresos por día del rango (productos por fecha de venta, canchas por fecha de cobro)
+    db.query(`SELECT d::date::text AS fecha,
+                COALESCE((SELECT sum(v.total) FROM ventas v WHERE NOT v.anulada AND v.creado_en >= d AND v.creado_en < d + interval '1 day'
+                          AND ($3::int IS NULL OR v.sede_id = $3)), 0) AS productos,
+                COALESCE((SELECT sum(r.precio) FROM reservas r JOIN canchas c ON c.id = r.cancha_id WHERE r.pagado
+                          AND r.pagado_en >= d AND r.pagado_en < d + interval '1 day' AND ($3::int IS NULL OR c.sede_id = $3)), 0) AS canchas
+              FROM generate_series($1::date, $2::date, interval '1 day') AS d ORDER BY d`, [desde, hasta, sede]),
   ]);
   const metodos = {};
   const sumar = (filas, campo) => filas.forEach((f) => {
@@ -114,6 +119,7 @@ r.get('/resumen', wrap(async (req, res) => {
     por_metodo: Object.values(metodos).sort((a, b) => b.total - a.total),
     reservas_cobradas: cobradas.rows,
     reservas_por_cobrar: porCobrar.rows,
+    por_dia: porDia.rows.map((x) => ({ fecha: x.fecha, productos: Number(x.productos), canchas: Number(x.canchas), total: Number(x.productos) + Number(x.canchas) })),
   });
 }));
 

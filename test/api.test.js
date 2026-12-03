@@ -492,3 +492,26 @@ test('ventas: cobro de reservas con método de pago y caja unificada', async () 
   assert.equal(bi.status, 200);
   assert.ok(bi.data.some((x) => x.concepto === 'cancha') && bi.data.some((x) => x.concepto === 'producto'));
 });
+
+test('rango de fechas en inicio y ventas', async () => {
+  const h = ahoraLocal().fecha;
+  const hace6 = (() => { const d = new Date(h + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 6); return d.toISOString().slice(0, 10); })();
+  const dia = (await api('GET', `/api/ventas/resumen?desde=${h}&hasta=${h}`, { token: admin })).data;
+  const semana = (await api('GET', `/api/ventas/resumen?desde=${hace6}&hasta=${h}`, { token: admin })).data;
+  assert.equal(semana.por_dia.length, 7);
+  assert.equal(semana.por_dia.at(-1).fecha, h);
+  assert.ok(semana.total >= dia.total);
+  assert.equal(semana.por_dia.reduce((s, x) => s + x.total, 0), semana.total, 'el desglose por día suma el total');
+  // el listado de ventas respeta el rango
+  const lista = (await api('GET', `/api/ventas?desde=${hace6}&hasta=${h}`, { token: admin })).data;
+  assert.ok(lista.length >= (await api('GET', `/api/ventas?desde=${h}`, { token: admin })).data.length);
+  // tablero por rango (y compatibilidad con ?fecha=)
+  const d1 = (await api('GET', `/api/dashboard?fecha=${manana}`, { token: admin })).data;
+  const d2 = (await api('GET', `/api/dashboard?desde=${h}&hasta=${manana}`, { token: admin })).data;
+  assert.equal(d2.desde, h); assert.equal(d2.hasta, manana);
+  assert.ok(d2.reservas.activas >= d1.reservas.activas);
+  // validaciones
+  assert.equal((await api('GET', `/api/ventas/resumen?desde=${h}&hasta=${hace6}`, { token: admin })).status, 400);
+  assert.equal((await api('GET', '/api/dashboard?desde=2024-01-01&hasta=2026-01-01', { token: admin })).status, 400);
+  assert.equal((await api('GET', `/api/ventas/resumen?desde=${hace6}&hasta=${h}&sede_id=${canchaSur.sede_id}`, { token: opNorte })).status, 403);
+});
