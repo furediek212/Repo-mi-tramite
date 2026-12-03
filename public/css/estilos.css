@@ -203,3 +203,6 @@ tr.dia-vacio td { color: var(--suave); }
 }
 table.compacta th, table.compacta td { padding: 6px 6px; white-space: nowrap; }
 @media (max-width: 700px) { table.compacta { font-size: 13px; } table.compacta th { font-size: 11px; } }
+
+/* Filtros del catálogo de productos */
+.filtros-prod > div { flex: 1 1 150px; }

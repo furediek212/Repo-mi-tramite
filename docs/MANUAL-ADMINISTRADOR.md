@@ -124,6 +124,8 @@ Al crear una sede, se crea su inventario con todos los productos del catálogo e
 
 Un producto nuevo aparece en **todas las sedes con stock 0**: luego registra su entrada.
 
+**Buscar productos:** arriba de la lista escribe parte del **SKU o del nombre** (no importan mayúsculas ni tildes: "cafe" encuentra "Café"). Puedes filtrar además por **categoría** y **estado** (activos/inactivos). Si escribes un SKU exacto, o la búsqueda deja un solo producto, al presionar **Enter** se abre su edición; sirve también con lector de código de barras.
+
 <img src="img/admin-06-productos.jpg" width="820">
 
 > **Servicios** como alquiler de petos se crean como producto. Si no manejas stock real, registra una entrada grande (ej. 9999).

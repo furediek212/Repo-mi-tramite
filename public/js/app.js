@@ -533,11 +533,53 @@ VISTAS.catalogo = async (cont) => {
   cont.innerHTML = `<div class="tarjeta tabla-scroll"><div class="fila"><h3 style="flex:1">Catálogo de productos (todas las sedes)</h3>
     <div style="flex:0"><button id="btnNuevoProd">+ Producto</button></div></div>
     <p class="suave">Al crear un producto queda disponible en todas las sedes con stock 0. Luego registra la entrada en Inventario.</p>
-    <table><tr><th>SKU</th><th>Nombre</th><th>Categoría</th><th class="num">Precio</th><th class="num">Costo</th><th class="num">Margen</th><th>Estado</th><th></th></tr>
-    ${prods.map((p) => `<tr><td><code>${esc(p.sku)}</code></td><td>${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td class="num">${dinero(p.precio_venta)}</td>
+    <div class="fila filtros-prod">
+      <div style="flex:2 1 240px"><label for="fProdQ">Buscar por SKU o nombre</label>
+        <input id="fProdQ" type="search" placeholder="Ej. AGUA-600 o agua" autocomplete="off" value="${esc(ui.filtroProd?.q || '')}"></div>
+      <div><label for="fProdCat">Categoría</label><select id="fProdCat"><option value="">Todas</option>
+        ${[...new Set(prods.map((p) => p.categoria))].sort().map((c) => `<option ${ui.filtroProd?.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div><label for="fProdEst">Estado</label><select id="fProdEst">
+        ${[['', 'Todos'], ['1', 'Activos'], ['0', 'Inactivos']].map(([v, t]) => `<option value="${v}" ${(ui.filtroProd?.est || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </div>
+    <p class="suave" id="fProdCuenta" style="margin:8px 0"></p>
+    <table id="tablaProd"><tr><th>SKU</th><th>Nombre</th><th>Categoría</th><th class="num">Precio</th><th class="num">Costo</th><th class="num">Margen</th><th>Estado</th><th></th></tr>
+    ${prods.map((p) => `<tr data-pid="${p.id}"><td><code>${esc(p.sku)}</code></td><td class="titulo-celda" data-label="">${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td class="num">${dinero(p.precio_venta)}</td>
       <td class="num">${dinero(p.costo)}</td><td class="num">${p.precio_venta ? Math.round((1 - p.costo / p.precio_venta) * 100) + '%' : '-'}</td>
-      <td>${p.activo ? 'Activo' : '<span class="suave">Inactivo</span>'}</td><td><button class="sec chico" data-e="${p.id}">Editar</button></td></tr>`).join('')}
+      <td>${p.activo ? 'Activo' : '<span class="suave">Inactivo</span>'}</td><td class="acciones-celda" data-label=""><button class="sec chico" data-e="${p.id}">Editar</button></td></tr>`).join('')}
+    <tr id="prodVacio" class="oculto"><td colspan="8" class="suave">Ningún producto coincide con la búsqueda.</td></tr>
     </table></div>`;
+  // Buscador: SKU o nombre (sin importar mayúsculas ni tildes), más filtros de categoría y estado
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const filtrar = () => {
+    ui.filtroProd = { q: $('#fProdQ').value, cat: $('#fProdCat').value, est: $('#fProdEst').value };
+    const q = norm(ui.filtroProd.q);
+    let n = 0;
+    const visibles = [];
+    prods.forEach((p) => {
+      const ok = (!q || norm(p.sku).includes(q) || norm(p.nombre).includes(q))
+        && (!ui.filtroProd.cat || p.categoria === ui.filtroProd.cat)
+        && (ui.filtroProd.est === '' || String(Number(p.activo)) === ui.filtroProd.est);
+      cont.querySelector(`tr[data-pid="${p.id}"]`).classList.toggle('oculto', !ok);
+      if (ok) { n++; visibles.push(p); }
+    });
+    $('#prodVacio').classList.toggle('oculto', n > 0);
+    $('#fProdCuenta').textContent = n === prods.length ? `${prods.length} productos` : `${n} de ${prods.length} productos`;
+    return visibles;
+  };
+  $('#fProdQ').oninput = filtrar;
+  $('#fProdCat').onchange = filtrar;
+  $('#fProdEst').onchange = filtrar;
+  // Enter: si hay una sola coincidencia (o un SKU exacto, p. ej. con lector de código de barras), abre su edición
+  $('#fProdQ').onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const vis = filtrar();
+    const exacto = vis.find((p) => norm(p.sku) === norm(e.target.value));
+    const p = exacto || (vis.length === 1 ? vis[0] : null);
+    if (p) cont.querySelector(`[data-e="${p.id}"]`).click();
+  };
+  filtrar();
+  if (!esMovil()) $('#fProdQ').focus();
   $('#btnNuevoProd').onclick = () => formModal('Nuevo producto', campos(true), {}, (v) => api('/api/productos', { method: 'POST', body: v }));
   cont.querySelectorAll('[data-e]').forEach((b) => { b.onclick = () => {
     const p = prods.find((x) => x.id === Number(b.dataset.e));
